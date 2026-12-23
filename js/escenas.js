@@ -3,7 +3,7 @@ const escenas = (() => {
 const { azar, nitidez, lienzo, medir, escribir, gastar, placa, zombi, NOCHE, ALBA } = dibujo;
 const $ = (id) => document.getElementById(id), caja = $("mision"), cv = $("vista"), g = cv.getContext("2d");
 const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let W, H, R, ancha, cx, suelo, u, S, p = null, desde = 0, visible = false, turno, apagar, contadores = [], cielo, lejos, cerca, horda = [], foco = 0;
+let W, H, R, ancha, cx, suelo, u, S, p = null, desde = 0, visible = false, turno, apagar, contadores = [], cielo, lejos, cerca, horda = [], foco = 0, fija = false;
 /* Rótulos con las letras del juego */
 function rotulo(c, texto, alto, color, gasto = 0, semilla = 3) {
   const w = medir(texto) * alto / 10, arriba = /[ÁÓ]/.test(texto) ? alto * 0.25 : 2;
@@ -40,12 +40,15 @@ function hacerEscena() {
   const wl = W + S * 0.35 + 40; [lejos, k] = lienzo(wl, alto);
   c.casas.forEach((color, j) => { for (let x = -20; x < wl; ) { const w = u * (0.09 + a() * 0.1), al = u * ((j ? 0.1 : 0.17) + a() * 0.1), q = u * 0.026; k.fillStyle = color; k.fillRect(x, suelo - al, w + 1, al + 2); if (a() < 0.5) { k.beginPath(); k.roundRect(x + w * 0.3, suelo - al - q * 1.7, q * 1.5, q * 1.8, q * 0.4); k.fill(); } x += w; } });
   [cerca, k] = lienzo(W + S, alto);
-  const pareja = p.escena === 0 ? [dibujo.santuario, dibujo.rosales] : [dibujo.catedral, dibujo.obregon], e = u * 0.0088;
+  const pareja = [[dibujo.santuario, dibujo.rosales], [dibujo.catedral, dibujo.obregon], [dibujo.escalinata]][p.escena], e = u * 0.0088;
   pareja.forEach((f, i) => { k.save(); k.translate(cx + (p.escena === 1 ? 1 - i : i) * S - (i ? 0 : u * 0.06), suelo + 1); k.scale(e, e); f(k, c); k.restore(); });
+  fija = pareja.length < 2;
   // Postes con cables entre los dos lugares
+  if (!fija) {
   k.strokeStyle = k.fillStyle = c.muro; k.lineWidth = Math.max(1, u * 0.0035); const y = suelo - u * 0.4, x0 = cx + S * 0.5 - u * 0.02;
   k.fillRect(x0, y - u * 0.02, u * 0.012, u * 0.43); k.fillRect(x0 - u * 0.05, y, u * 0.11, u * 0.008);
   for (let j = 0; j < 3; j++) for (const s of [-1, 1]) { const x = x0 + (j - 1) * u * 0.045; k.beginPath(); k.moveTo(x, y); k.quadraticCurveTo(x + s * S * 0.4, y + u * (0.13 + j * 0.02), x + s * S * 0.9, y - u * 0.1); k.stroke(); }
+  }
   horda = []; const b = azar(31 + n);
   if (!dia) for (const [m, al, baja, v] of [[7, 0.14, 0.012, 1], [5, 0.22, 0.045, 1.12], [3, 0.33, 0.085, 1.35]]) for (let i = 0; i < m; i++) horda.push({ x: ((i + 0.25 + b() * 0.5) / m) * (W + 160), y: suelo + u * baja + b() * u * 0.012, h: u * al * (0.92 + b() * 0.16), d: b() < 0.6 ? 1 : -1, f: b() * 6, v: 0.7 + b() * 0.5, p: v, tipo: Math.floor(b() * 3) });
 }
@@ -75,6 +78,7 @@ function ficha(nueva) {
 const suave = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
 // La cámara ve el primer lugar, viaja al segundo y luego va y viene despacio
 function camara(t) {
+  if (fija) return 0; // un solo lugar: no hay a dónde viajar
   if (quieto) return Math.floor(t / 4) % 2;
   if (t < 7) return suave((t - 2.3) / 1.5);
   const c = (t - 7) % 10; return c < 5 ? 1 - suave(c / 1.8) : suave((c - 5) / 1.8);
@@ -94,7 +98,7 @@ function cuadro(ms) {
   if (ancha) { const s = g.createLinearGradient(0, 0, W * 0.56, 0); s.addColorStop(0, "#070d14f2"); s.addColorStop(0.7, "#070d14b0"); s.addColorStop(1, "#070d1400"); g.fillStyle = s; g.fillRect(0, 0, W * 0.56, H); }
   else { const s = g.createLinearGradient(0, suelo + H * 0.015, 0, suelo + H * 0.085); s.addColorStop(0, "#070d1400"); s.addColorStop(1, "#070d14"); g.fillStyle = s; g.fillRect(0, suelo + H * 0.015, W, H); }
   // Resalta el lugar que está viendo la cámara
-  const f = m > 0.5 ? 1 : 0; if (f !== foco && p.lugares) { foco = f; [...$("filas").children].forEach((li, i) => li.classList.toggle("lejos", i !== f)); }
+  const f = m > 0.5 ? 1 : 0; if (f !== foco && p.lugares) { foco = f; [...$("filas").children].forEach((li, i) => li.classList.toggle("lejos", p.lugares.length > 1 && i !== f)); }
   for (const c of contadores) { const n = Math.round(c.n * (quieto ? 1 : suave((t - c.t) / 0.9))); if (n !== c.visto) { c.visto = n; rotulo(c.v, c.tiempo ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}` : String(n), c.al, "#fca311"); } }
 }
 function armar(nueva) {
@@ -113,7 +117,7 @@ addEventListener("resize", () => visible && armar(false));
 $("seguir").onclick = () => { $("seguir").blur(); if (visible) p.accion(); };
 $("otro").onclick = () => { $("otro").blur(); if (visible) p.otro.accion(); };
 return {
-  /* datos: tipo ("mision", "logro" o "derrota"), escena (0 Santuario, 1 Catedral), titulo, segundo,
+  /* datos: tipo ("mision", "logro" o "derrota"), escena (0 Santuario, 1 Catedral, 2 La Lomita), titulo, segundo,
      lugares o datos [nombre, número, ¿es tiempo?], historia, boton, accion y otro { texto, accion } */
   mostrar(datos) {
     clearTimeout(apagar);

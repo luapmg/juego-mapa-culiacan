@@ -191,7 +191,41 @@ function obregon(k, c) {
   caja(k, -24, 29, 48, 2); k.beginPath(); k.moveTo(-26, -31); k.quadraticCurveTo(-9, -35, -6, -46); k.lineTo(6, -46); k.quadraticCurveTo(9, -35, 26, -31); k.fill();
   k.beginPath(); k.ellipse(0, -46, 6, 6, 0, Math.PI, 0); k.fill(); caja(k, -0.4, 51, 0.8, 5); k.beginPath(); k.arc(0, -57, 1.4, 0, 7); k.fill(); farol(k, -34, 23, c); farol(k, 33, 23, c); banca(k, -35, c); banca(k, 34, c);
 }
-const NOCHE = { muro: "#0a131b", atras: "#13232c", hueco: "#1c303a", luz: "#f0b552", halo: "#ffc45a66", puerta: ["#d9480f", "#ffb52e"], cielo: ["#07131a", "#113036", "#5b4a2c", "#c2601c"], casas: ["#4b3a26", "#1b2a30"], tierra: "#33261a", luna: ["#fff1c4", "#f0b04f"] };
-const ALBA = { muro: "#2b2430", atras: "#5b4650", hueco: "#80606a", luz: "#ffe9b8", halo: "#ffe9b800", puerta: ["#6b4a45", "#40303a"], cielo: ["#2c5f78", "#7fa6a0", "#f2c98a", "#ffb067"], casas: ["#b98d78", "#7d6068"], tierra: "#5e463c", luna: ["#fffbe6", "#ffe08a"] };
-return { azar, nitidez, lienzo, medir, escribir, gastar, placa, zombi, catedral, santuario, rosales, obregon, NOCHE, ALBA };
+// Vitral de La Lomita: un triángulo de vidrios de colores
+function vitral(k, y0, y1, ancho, colores) {
+  const n = 6, alto = (y1 - y0) / n, a = azar(17);
+  k.save(); k.beginPath(); k.moveTo(-ancho, -y0); k.lineTo(ancho, -y0); k.lineTo(0, -y1); k.clip();
+  for (let i = 0; i < n; i++) for (let x = -ancho; x < ancho; x += ancho / 4) {
+    k.fillStyle = colores[Math.floor(a() * colores.length)]; k.beginPath(); k.moveTo(x, -y0 - i * alto); k.lineTo(x + ancho / 4, -y0 - i * alto); k.lineTo(x + ancho / 8, -y0 - (i + 1) * alto); k.fill();
+    k.fillStyle = colores[Math.floor(a() * colores.length)]; k.beginPath(); k.moveTo(x + ancho / 8, -y0 - (i + 1) * alto); k.lineTo(x + (ancho * 3) / 8, -y0 - (i + 1) * alto); k.lineTo(x + ancho / 4, -y0 - i * alto); k.fill();
+  }
+  k.restore();
+}
+// Fachada triangular con vitral, techos en pico y la cruz a la derecha
+function templo(k, c) {
+  const poligono = (color, ...q) => { k.fillStyle = color; k.beginPath(); for (let i = 0; i < q.length; i += 2) k.lineTo(q[i], -q[i + 1]); k.fill(); };
+  k.save(); k.translate(-9, 0);
+  poligono(c.atras, -44, 0, -44, 27, 0, 42, 44, 27, 44, 0);
+  poligono(c.muro, -38, 0, 0, 68, 38, 0);
+  k.save(); k.shadowColor = c.halo; k.shadowBlur = 14; poligono(c.luz, -23, 17, 0, 59, 23, 17); k.restore();
+  vitral(k, 17, 59, 23, c.vitral);
+  k.fillStyle = c.puerta[0]; caja(k, -16, 0, 32, 9); k.fillStyle = c.puerta[1]; caja(k, -14, 0, 28, 7); k.fillStyle = c.muro; for (const x of [-6, 5]) caja(k, x, 0, 1.2, 7);
+  // La cruz: dos columnas que se juntan arriba, con la campana en medio
+  for (const s of [-1, 1]) poligono(c.muro, 58 + s * 5.5, 0, 58 + s * 2.4, 0, 58 + s * 0.2, 96, 58 + s * 1.5, 96);
+  k.beginPath(); k.moveTo(39, -69); k.quadraticCurveTo(58, -74, 77, -69); k.quadraticCurveTo(58, -63, 39, -69); k.fill();
+  k.fillStyle = c.luz; k.beginPath(); k.arc(58, -40, 1.5, Math.PI, 0); k.lineTo(60, -37.6); k.lineTo(56, -37.6); k.fill();
+  k.restore();
+}
+// La loma con la escalinata al centro y el templo en lo alto
+function escalinata(k, c) {
+  k.fillStyle = c.atras; k.beginPath(); k.moveTo(-78, 0); k.bezierCurveTo(-58, -6, -48, -42, -30, -43); k.lineTo(34, -43); k.bezierCurveTo(50, -42, 60, -6, 82, 0); k.fill();
+  k.save(); k.translate(2, -42.5); k.scale(0.5, 0.5); templo(k, c); k.restore();
+  for (const [x, y, r] of [[-40, 14, 9], [-27, 25, 7.5], [-24, 6, 9], [40, 16, 9], [28, 26, 7], [27, 6, 9], [-56, 3, 8], [58, 3, 8]]) { k.save(); k.translate(x, -y); arbol(k, 0, 6, r, c.muro); k.restore(); }
+  const n = 16;
+  for (let i = 0; i < n; i++) { const w = 13 - (i * 6) / n; k.fillStyle = i % 2 ? c.escalon[0] : c.escalon[1]; caja(k, -w - 2, (i * 43) / n, w * 2, 43 / n + 0.3); }
+  for (const f of [0.06, 0.4, 0.74]) for (const s of [-1, 1]) { k.save(); k.translate(-2 + s * (15.5 - 6 * f), -43 * f); k.scale(0.55, 0.55); farol(k, 0, 17, c); k.restore(); }
+}
+const NOCHE = { vitral: ["#ffb52e", "#f08a24", "#2f9e8f", "#d9480f", "#ffe08a", "#3f7fb5"], escalon: ["#6d5a3c", "#8d7146"], muro: "#0a131b", atras: "#13232c", hueco: "#1c303a", luz: "#f0b552", halo: "#ffc45a66", puerta: ["#d9480f", "#ffb52e"], cielo: ["#07131a", "#113036", "#5b4a2c", "#c2601c"], casas: ["#4b3a26", "#1b2a30"], tierra: "#33261a", luna: ["#fff1c4", "#f0b04f"] };
+const ALBA = { vitral: ["#e8b45a", "#5fa79a", "#c9705a", "#f3d9a0", "#6f93b0"], escalon: ["#b79a86", "#d6b99f"], muro: "#2b2430", atras: "#5b4650", hueco: "#80606a", luz: "#ffe9b8", halo: "#ffe9b800", puerta: ["#6b4a45", "#40303a"], cielo: ["#2c5f78", "#7fa6a0", "#f2c98a", "#ffb067"], casas: ["#b98d78", "#7d6068"], tierra: "#5e463c", luna: ["#fffbe6", "#ffe08a"] };
+return { azar, nitidez, lienzo, medir, escribir, gastar, placa, zombi, catedral, santuario, rosales, obregon, escalinata, NOCHE, ALBA };
 })();

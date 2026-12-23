@@ -58,5 +58,11 @@
     "osm": "Plazuela Rosales",
     "lat": 24.809443,
     "lon": -107.401689
+  },
+  {
+    "nombre": "La Lomita",
+    "osm": "La Lomita",
+    "lat": 24.789459,
+    "lon": -107.393502
   }
 ]

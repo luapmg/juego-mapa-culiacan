@@ -37,6 +37,26 @@ const MISIONES = [
     mapa: "datos/map.osm",
     edificios: "datos/culiacan.geojson",
   },
+  {
+    nombre: "La Lomita",
+    rotulos: ["LA LOMITA"],
+    historia: "Queda la horda más grande. Libera La Lomita para salvar Culiacán.",
+    lat: 24.78954,
+    lon: -107.393502,
+    radio: 300,
+    inicio: [-269, -267],
+    lugares: [
+      // La escalinata y el templo: dos zonas, pero para el jugador es un solo lugar
+      { nombre: "La Lomita", lat: 24.790309, lon: -107.393532, zombis: 15 },
+      { nombre: "La Lomita", lat: 24.78954, lon: -107.393502, zombis: 20 },
+    ],
+    sueltos: 35,
+    // Por dónde puede salir el jefe final
+    jefe: [[-22, 38], [20, 0], [-26, -30], [-2, -90]],
+    parque: true, // el terreno del templo se dibuja en lomita.js
+    mapa: "datos/lomita/map.osm",
+    edificios: "datos/lomita/edificios.geojson",
+  },
 ];
 // Avance guardado en el navegador: misión elegida y última desbloqueada (empiezan en 0)
 const guardado = (clave) => {
@@ -51,8 +71,14 @@ const guarda = (clave, valor) => {
     localStorage.setItem(clave, valor);
   } catch (e) {}
 };
-let desbloqueada = guardado("culiacan_desbloqueada");
-const NUMERO = Math.min(guardado("culiacan_mision"), desbloqueada),
+// TEMPORAL, para probar: al abrir el juego entra directo a esta misión. Con 0 se juega normal
+const PRUEBA = 3;
+let probando = PRUEBA > 0;
+try {
+  if (sessionStorage.getItem("culiacan_directo")) probando = false; // elegiste otra en MISIONES
+} catch (e) {}
+let desbloqueada = Math.max(guardado("culiacan_desbloqueada"), PRUEBA - 1);
+const NUMERO = probando ? PRUEBA - 1 : Math.min(guardado("culiacan_mision"), desbloqueada),
   MISION = MISIONES[NUMERO];
 // Cambiar de misión carga la página de nuevo, con el otro mapa
 function irAMision(n) {
@@ -169,6 +195,8 @@ function armar(els) {
               ? 4
               : 8,
           peaton: /footway|path|pedestrian/.test(t.highway),
+          escalera: t.highway === "steps",
+          servicio: t.highway === "service",
         });
       else if (t.building) casas.push(o);
       else if (t.leisure || t.landuse === "grass") verdes.push(o);
@@ -396,6 +424,7 @@ function nombresDeCalles() {
   g.textBaseline = "alphabetic";
 }
 function preparar() {
+  if (MISION.parque) ponerParque();
   despejarCalles();
   red = puntosCalle().filter((p) => adentro(p.x, p.y, 10));
   arboles = [];
@@ -413,6 +442,7 @@ function preparar() {
         y = v.b[1] + Math.random() * (v.b[3] - v.b[1]);
       if (dentro(x, y, v)) arboles.push([x, y, 2 + Math.random() * 1.5]);
     }
+  if (MISION.parque) sembrarParque();
 }
 function enAsfalto(x, y) {
   const c = enCalle(x, y);
@@ -439,7 +469,9 @@ const VIDA_VERDE = 3, // tiros que aguanta cada tipo
   BOTIQUINES_SUELTOS = 1, // además de uno cerca de cada lugar
   CURA_BOTIQUIN = 40;
 let zonas = [];
-const liberadas = () => zonas.filter((l) => l.libre).length;
+// Dos zonas con el mismo nombre cuentan como un solo lugar
+const nombresDe = (l) => [...new Set(l.map((z) => z.nombre))];
+const liberadas = () => nombresDe(zonas).filter((n) => zonas.every((l) => l.nombre !== n || l.libre)).length;
 function sembrarZombis() {
   zonas = [];
   if (!CON_ZOMBIS) return;
@@ -467,7 +499,7 @@ function sembrarZombis() {
     25,
     null,
   );
-  aviso("Libera " + zonas.map((l) => l.nombre).join(" y ") + ". ¡Sigue la flecha!");
+  aviso("Libera " + nombresDe(zonas).join(" y ") + ". ¡Sigue la flecha!");
 }
 // Pone zombis al azar en esos puntos, separados entre sí mientras haya espacio
 function repartir(puntos, cuantos, separacion, zona) {
@@ -539,8 +571,10 @@ function revisarZonas() {
   for (const l of zonas) {
     if (!l.libre && !zombis.some((z) => z.zona === l)) {
       l.libre = true;
-      if (liberadas() < zonas.length) son("libre"); // con el último suena la victoria
-      aviso("¡Liberaste " + l.nombre + "! (" + liberadas() + " de " + zonas.length + ")");
+      const total = nombresDe(zonas).length,
+        faltaParte = zonas.some((z) => z.nombre === l.nombre && !z.libre);
+      if (liberadas() < total) son("libre"); // con el último suena la victoria
+      aviso(faltaParte ? `¡Bien! Todavía quedan zombis en ${l.nombre}` : `¡Liberaste ${l.nombre}! (${liberadas()} de ${total})`);
     }
   }
 }
@@ -567,11 +601,13 @@ function dibujaObjetivo() {
     lugar = cercano(zonas.filter((l) => !l.libre));
   if (!lugar) return;
   const suyos = zombis.filter((z) => z.zona === lugar),
+    quedan = zombis.filter((z) => z.zona && z.zona.nombre === lugar.nombre).length,
+    total = nombresDe(zonas).length,
     meta = lejos(lugar) < 90 ? cercano([...suyos]) : lugar;
   g.font = "700 13px system-ui";
   g.textAlign = "left";
   g.textBaseline = "middle";
-  const lineas = [`Misión ${NUMERO + 1} · ${liberadas()} de ${zonas.length} liberados`, `Quedan ${suyos.length} en ${lugar.nombre}`],
+  const lineas = [total > 1 ? `Misión ${NUMERO + 1} · ${liberadas()} de ${total} liberados` : `Misión ${NUMERO + 1}`, `Quedan ${quedan} en ${lugar.nombre}`],
     ancho = Math.max(...lineas.map((t) => g.measureText(t).width)) + 20;
   g.fillStyle = "#14213dd9";
   g.fillRect(8, 8, ancho, 44);
@@ -579,7 +615,9 @@ function dibujaObjetivo() {
   g.fillText(lineas[0], 18, 21);
   g.fillStyle = "#fff";
   g.fillText(lineas[1], 18, 39);
-  if (!meta) return;
+  if (meta) dibujaFlecha(meta);
+}
+function dibujaFlecha(meta) {
   const [x, y] = px(meta.x, meta.y);
   if (x > 30 && x < W - 30 && y > 30 && y < H - 30) return; // ya se ve en pantalla
   const a = Math.atan2(y - H / 2, x - W / 2),
@@ -631,7 +669,7 @@ function moverEscupidor(z, d, dt) {
     if (aTiro && z.crono > 1.6) {
       Object.assign(z, { estado: "carga", crono: 0 });
       son("gargajea", z.x - yo.x, z.y - yo.y);
-    } else if (!aTiro || d > ALCANCE_ACIDO * 0.6) avanzar(z, z.a, z.v + liberadas() * 0.3, dt);
+    } else if (!aTiro || d > ALCANCE_ACIDO * 0.6) avanzar(z, z.a, z.v + zonas.filter((l) => l.libre).length * 0.3, dt);
   } else if (z.estado === "carga") {
     if (z.crono > 0.5) {
       Object.assign(z, { estado: "escupe", crono: 0 });
@@ -647,8 +685,8 @@ function moverAcidos(dt) {
     a.x += a.dx * VELOCIDAD_ACIDO * dt;
     a.y += a.dy * VELOCIDAD_ACIDO * dt;
     a.t -= dt;
-    if (Math.hypot(a.x - yo.x, a.y - yo.y) < 1.9) {
-      lastimar(DANO_ACIDO);
+    if (Math.hypot(a.x - yo.x, a.y - yo.y) < (a.radio || 1.9)) {
+      lastimar(a.dano || DANO_ACIDO);
       a.t = 0;
     } else if (!libre(a.x, a.y)) a.t = 0; // los edificios te cubren
     if (a.t <= 0) chispas.push({ x: a.x, y: a.y, t: reloj });
@@ -701,11 +739,13 @@ function conAyuda(angulo) {
 }
 function empezar() {
   son.iniciar();
+  if (MISION.jefe) son.preparar();
   jugando = true;
   puntos = tiempo = 0;
   proximoGrunido = reloj + 0.5;
   vida = 100;
   zombis = [];
+  jefe = null;
   balas = [];
   acidos = [];
   dedo = raton = null;
@@ -731,7 +771,7 @@ function pausar(si) {
   $("pausar").setAttribute("aria-label", si ? "Continuar" : "Pausa");
   son.pausa(si);
 }
-const juntos = (l) => l.map((x) => x.nombre).join(" y "),
+const juntos = (l) => nombresDe(l).join(" y "),
   mayuscula = (t) => t[0].toUpperCase() + t.slice(1);
 function volverALaPortada() {
   escenas.ocultar();
@@ -765,8 +805,8 @@ function resultados(gano, esRecord) {
       ["PUNTOS", puntos],
     ],
     historia: gano
-      ? `${mayuscula(juntos(MISION.lugares))} están a salvo.${ultima ? " ¡Completaste todas las misiones!" : ""}${marca}`
-      : `Te faltó liberar ${juntos(faltan)}.${marca}`,
+      ? `${mayuscula(juntos(MISION.lugares))} ${nombresDe(MISION.lugares).length > 1 ? "están" : "está"} a salvo.${ultima ? " ¡Completaste todas las misiones!" : ""}${marca}`
+      : `Te faltó ${jefe ? "derrotar al jefe" : "liberar " + juntos(faltan)}.${marca}`,
     boton: !gano ? "REINTENTAR" : ultima ? "REPETIR" : "CONTINUAR",
     accion: gano && !ultima ? () => irAMision(NUMERO + 1) : iniciar,
     otro: gano && !ultima ? { texto: "Repetir esta misión", accion: iniciar } : { texto: "Volver a la portada", accion: volverALaPortada },
@@ -775,7 +815,10 @@ function resultados(gano, esRecord) {
 function termina(gano) {
   jugando = false;
   $("pausar").hidden = true;
-  son(gano ? "victoria" : "derrota");
+  // Si cayó el jefe, primero se oye cómo muere y luego la victoria
+  const cayoJefe = gano && jefe;
+  if (cayoJefe) setTimeout(() => son("victoria"), 2400);
+  else son(gano ? "victoria" : "derrota");
   son.fondo(0, true);
   dedo = raton = null;
   const esRecord = puntos > record;
@@ -786,7 +829,7 @@ function termina(gano) {
   if (gano && NUMERO + 1 < MISIONES.length && desbloqueada <= NUMERO)
     guarda("culiacan_desbloqueada", (desbloqueada = NUMERO + 1));
   // Un momento para ver el final antes de los resultados
-  setTimeout(() => resultados(gano, esRecord), 1100);
+  setTimeout(() => resultados(gano, esRecord), cayoJefe ? 1900 : 1100);
 }
 function mover(dt) {
   reloj += dt;
@@ -801,13 +844,18 @@ function mover(dt) {
     for (let i = 0; i < 3 && b.t > 0; i++) {
       b.x += (b.dx * VELOCIDAD_BALA * dt) / 3;
       b.y += (b.dy * VELOCIDAD_BALA * dt) / 3;
-      const z = zombis.find((z) => z.vida > 0 && Math.hypot(z.x - b.x, z.y - b.y) < 2.2);
+      const z = zombis.find((z) => z.vida > 0 && Math.hypot(z.x - b.x, z.y - b.y) < (z.radio || 2.2));
       if (z) {
         b.t = 0;
         for (const o of zombis) if (Math.hypot(o.x - z.x, o.y - z.y) < DISTANCIA_AVISO) o.alerta = true;
+        z.golpeado = reloj;
         if (--z.vida <= 0) {
-          puntos += 10;
-          son("muere", z.x - yo.x, z.y - yo.y);
+          puntos += z === jefe ? 200 : 10;
+          if (z === jefe) {
+            z.estado = "muere";
+            son("jefeMuere");
+          }
+          else son("muere", z.x - yo.x, z.y - yo.y);
           chispas.push({ x: z.x, y: z.y, t: reloj });
         } else son("golpe", z.x - yo.x, z.y - yo.y);
       } else if (!libre(b.x, b.y)) b.t = 0;
@@ -824,13 +872,17 @@ function mover(dt) {
     z.alerta ||= d < DISTANCIA_ALERTA + (z.tipo ? 10 : 0); // brincadores y escupidores huelen de más lejos
     if (!z.alerta) continue;
     z.a = Math.atan2(dy, dx);
+    if (z.tipo === "jefe") {
+      moverJefe(z, d, dt);
+      continue;
+    }
     if (d < 2.6) {
       lastimar(15);
       continue;
     }
     if (z.tipo === "brincador") moverBrincador(z, d, dt);
     else if (z.tipo === "escupidor") moverEscupidor(z, d, dt);
-    else avanzar(z, z.a, z.v + liberadas() * 0.3, dt); // más rápidos con cada lugar liberado
+    else avanzar(z, z.a, z.v + zonas.filter((l) => l.libre).length * 0.3, dt); // más rápidos con cada lugar liberado
   }
   moverAcidos(dt);
   if (vida > 0) recogerBotiquines();
@@ -842,13 +894,18 @@ function mover(dt) {
   if (reloj > proximoGrunido && zombis.length) {
     const lejos = (z) => Math.hypot(z.x - yo.x, z.y - yo.y),
       z = zombis.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
-    if (lejos(z) < 90) son("grunido", z.x - yo.x, z.y - yo.y);
-    proximoGrunido = reloj + 0.8 + Math.random() * 1.2;
+    if (lejos(z) < 90) son(z === jefe ? "jefeGrune" : "grunido", z.x - yo.x, z.y - yo.y);
+    proximoGrunido = reloj + (z === jefe ? 4 : 0.8) + Math.random() * 1.2;
   }
   if (vida <= 0) termina();
   else {
     revisarZonas();
-    if (zonas.length && zonas.every((l) => l.libre)) termina(true);
+    // Sin zombis (modo de prueba), el jefe sale al acercarte al templo
+    const despejado = zonas.length ? zonas.every((l) => l.libre) : MISION.jefe && (jefe || Math.hypot(yo.x, yo.y) < 50);
+    if (despejado) {
+      if (MISION.jefe && !jefe) sacarJefe();
+      else if (!jefe || jefe.vida <= 0) termina(true);
+    }
   }
 }
 const px = (x, y) => [(x - yo.x) * E + W / 2, (y - yo.y) * E + H / 2];
@@ -1108,13 +1165,15 @@ function dibujaEscupidor(z, x, y) {
 }
 function dibujaAcidos() {
   for (const a of acidos) {
-    const [x, y] = px(a.x, a.y);
+    const [x, y] = px(a.x, a.y),
+      t = TAM * (a.radio ? 1.6 : 1); // las del jefe son más grandes
     for (let i = 3; i >= 0; i--)
-      disco(x - a.dx * i * 6 * TAM, y - a.dy * i * 6 * TAM, (6 - i * 1.2) * TAM, i ? "#7bff3b77" : "#52d130");
-    disco(x, y, 3 * TAM, "#e4ffd0");
+      disco(x - a.dx * i * 6 * t, y - a.dy * i * 6 * t, (6 - i * 1.2) * t, i ? "#7bff3b77" : "#52d130");
+    disco(x, y, 3 * t, "#e4ffd0");
   }
 }
 function dibujaZombi(z, x, y) {
+  if (z.tipo === "jefe") return dibujaJefe(z, x, y);
   if (z.tipo === "escupidor" && dibujaEscupidor(z, x, y)) return;
   if (z.tipo === "brincador") {
     if (BRINCADOR_IMAGEN && dibujaPatas(z, x, y)) return;
@@ -1276,36 +1335,49 @@ function dibuja() {
         g.stroke();
       }
     }
+  if (MISION.parque) dibujaParque();
   const via = (w, col, f) => {
     for (const c of calles)
       if (ve(c.b) && (!f || f(c))) {
         traza(c.p);
         g.strokeStyle = col(c);
         g.lineWidth = w(c) * E;
+        g.lineCap = c.escalera ? "butt" : "round";
         g.stroke();
       }
   };
   via(
-    (c) => c.a + 4,
-    () => "#b9b2a6",
+    (c) => c.a + (c.propio ? 1.2 : 4),
+    (c) => (c.propio ? "#a8916b" : "#b9b2a6"),
   );
   via(
     (c) => c.a,
-    (c) => (c.peaton ? "#e8b98a" : "#4a4e57"),
+    (c) => (c.color ? c.color : c.escalera ? "#d8cdb8" : c.peaton ? "#e8b98a" : "#4a4e57"),
   );
   g.setLineDash([12, 16]);
   via(
     () => 0.25,
     () => "#ffd60a",
-    (c) => !c.peaton && c.a >= 8,
+    (c) => !c.peaton && !c.escalera && c.a >= 8,
   );
+  // Escalones: rayas delgadas a todo lo ancho
+  g.setLineDash([0.4 * E, 1.4 * E]);
+  via(
+    (c) => c.a,
+    () => "#8f8472",
+    (c) => c.escalera,
+  );
+  g.lineCap = "round";
   g.setLineDash([]);
+  if (MISION.parque) adornosDelParque();
   nombresDeCalles();
   dibujaZonas();
   dibujaBotiquines();
-  for (const z of zombis) {
-    const [x, y] = px(z.x, z.y);
-    if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
+  // El jefe derrotado se queda tirado, debajo de todos
+  for (const z of jefe && jefe.vida <= 0 ? [jefe, ...zombis] : zombis) {
+    const [x, y] = px(z.x, z.y),
+      m = z === jefe ? 260 : 40;
+    if (x < -m || x > W + m || y < -m || y > H + m) continue;
     dibujaZombi(z, x, y);
   }
   for (const b of balas) {
@@ -1317,28 +1389,35 @@ function dibuja() {
   const cx = W / 2,
     cy = H / 2;
   dibujaHeroe(cx, cy);
-  for (const [x0, y0, r] of arboles) {
+  for (const [x0, y0, r, tipo] of arboles) {
     const [x, y] = px(x0, y0);
     if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue;
     // Los árboles se transparentan para no tapar al personaje ni a los zombis
     const tapa = [yo, ...zombis].some((p) => Math.hypot(p.x - x0, p.y - y0) < r + 4);
     g.globalAlpha = tapa ? 0.4 : 1;
-    arbol(x, y, r * E * 0.8);
+    if (tipo) palmera(x, y, r * E);
+    else arbol(x, y, r * E * 0.8);
     g.globalAlpha = 1;
   }
   // edificios con volumen: el techo se desplaza según la distancia a la cámara
   const hs = casas
-    .filter((h) => ve(h.b))
+    .filter((h) => !h.plano && ve(h.b))
     .map((h) => ({ h, d: Math.hypot((h.b[0] + h.b[2]) / 2 - yo.x, (h.b[1] + h.b[3]) / 2 - yo.y) }))
     .sort((a, b) => b.d - a.d);
   sombras(hs);
+  const cruzAtras = MISION.parque && yo.x > LOMITA.cruz[0] + 14; // el templo queda entre tú y la cruz
+  if (cruzAtras) dibujaCruz();
   for (const { h } of hs) {
     if (emblemas.length) h.em ??= emblemas.some((e) => dentro(e.x, e.y, h));
+    if (h.templo) {
+      dibujaTemplo();
+      continue;
+    }
     const n = Math.abs((h.b[0] * 7 + h.b[1] * 3) | 0),
       k = 0.035 + (n % 5) * 0.012,
       base = h.p.map((q) => px(...q)),
       techo = base.map(([x, y]) => [x + (x - cx) * k, y + (y - cy) * k - 8]);
-    const col = h.em ? [255, 200, 30] : [
+    const col = h.color ? h.color : h.em ? [255, 200, 30] : [
         [231, 111, 81],
         [244, 162, 97],
         [233, 196, 106],
@@ -1366,6 +1445,7 @@ function dibuja() {
     g.stroke();
     azotea(techo, n, tono);
   }
+  if (MISION.parque && !cruzAtras) dibujaCruz();
   dibujaBarricadas();
   g.textAlign = "center";
   g.font = "700 12px system-ui";
@@ -1396,6 +1476,7 @@ function dibuja() {
   g.font = "700 12px system-ui";
   efectos();
   dibujaObjetivo();
+  dibujaVidaJefe();
   mi.clearRect(0, 0, 160, 160);
   const m = (p) => [80 + (p[0] * 80) / RADIO, 80 + (p[1] * 80) / RADIO];
   mi.strokeStyle = "#8d99ae";
@@ -1698,7 +1779,7 @@ $("elegir").onclick = () => {
   $("misiones").replaceChildren(
     ...MISIONES.slice(0, desbloqueada + 1).map((m, n) => {
       const b = document.createElement("button");
-      b.dataset.texto = `${n + 1} ${m.rotulos[0]}`;
+      b.dataset.texto = `${n + 1} ${m.nombre.toUpperCase()}`;
       if (n !== NUMERO) b.dataset.hueca = "";
       b.setAttribute("aria-label", `Misión ${n + 1}: ${m.nombre}`);
       b.append(document.createElement("canvas"));
@@ -1712,7 +1793,7 @@ $("elegir").onclick = () => {
 };
 let directo = false;
 try {
-  directo = sessionStorage.getItem("culiacan_directo");
+  directo = probando || sessionStorage.getItem("culiacan_directo");
   sessionStorage.removeItem("culiacan_directo");
 } catch (e) {}
 if (directo) presentar();

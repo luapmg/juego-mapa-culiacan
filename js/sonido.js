@@ -9,10 +9,12 @@ const son = (() => {
   const canales = {};
   const CANAL = {
     disparo: "jugador", golpe: "jugador", muere: "jugador", dano: "jugador",
-    grunido: "zombis", chillido: "zombis", salto: "zombis", gargajea: "zombis", escupe: "zombis",
+    grunido: "zombis", chillido: "zombis", salto: "zombis", gargajea: "zombis", escupe: "zombis", latigazo: "zombis",
+    jefeGrune: "zombis", jefeAmenaza: "zombis", jefeJunta: "zombis", jefeLanza: "zombis",
+    rugido: "avisos", jefeMuere: "avisos",
     libre: "avisos", cura: "avisos", victoria: "avisos", derrota: "avisos",
   };
-  const BAJA_FONDO = { dano: 0.4, libre: 0.9, victoria: 1.4, derrota: 2.4 }; // segundos
+  const BAJA_FONDO = { rugido: 2.4, jefeMuere: 2.2, dano: 0.4, libre: 0.9, victoria: 1.4, derrota: 2.4 }; // segundos
   try {
     mudo = localStorage.getItem("culiacan_mudo") === "1";
   } catch (e) {}
@@ -97,6 +99,137 @@ const son = (() => {
     }
   }
 
+  // Chasquidos secos de hueso, cada vez más separados
+  function dientes(cuantos, espera, vol) {
+    for (let i = 0; i < cuantos; i++) ruido("bandpass", al(1900, 2900), 1300, 0.035, vol * (1 - i / cuantos / 2), espera + i * (0.05 + i * 0.006), 7);
+  }
+
+  /* Un alarido hecho como lo hace una garganta: cuerdas vocales que nunca vibran dos veces igual,
+     se quiebran y dejan escapar aire, y una boca que se abre y se va cerrando.
+     Devuelve las muestras ya calculadas, porque así de irregular no se puede con osciladores */
+  function grito(hz, { tono: base, ronco, aire, largo, traqueteo = 0, altura, dura }) {
+    const n = Math.floor(hz * dura),
+      seco = new Float32Array(n),
+      // Azar que cambia suave: "ritmo" veces por segundo
+      vaga = (ritmo) => {
+        let a = al(-1, 1), b = al(-1, 1), p = 0;
+        return () => {
+          p += (ritmo * 32) / hz;
+          if (p >= 1) [a, b, p] = [b, al(-1, 1), 0];
+          return a + (b - a) * p * p * (3 - 2 * p);
+        };
+      },
+      // Línea que pasa por puntos [parte del grito, valor]
+      curva = (puntos, x) => {
+        let i = 1;
+        while (i < puntos.length - 1 && x > puntos[i][0]) i++;
+        const [x0, y0] = puntos[i - 1], [x1, y1] = puntos[i],
+          k = Math.max(0, Math.min(1, (x - x0) / (x1 - x0)));
+        return y0 + (y1 - y0) * k * k * (3 - 2 * k);
+      },
+      FUERZA_VOZ = [[0, 0], [0.035, 1], [0.4, 0.85], [0.68, 0.4], [0.9, 0.07], [1, 0]],
+      FUERZA_AIRE = [[0, 0.25], [0.05, 0.6], [0.45, 0.7], [0.72, 0.6], [0.92, 0.2], [1, 0]],
+      ABIERTA = [[0, 0.35], [0.1, 1], [0.45, 0.9], [0.85, 0.25], [1, 0.1]],
+      lento = vaga(3), medio = vaga(11), pulso = vaga(6), rasgo = vaga(4), abre = vaga(5),
+      traca = vaga(27),
+      // Un hocico es un tubo parejo, sin la forma de vocal de una boca humana. "largo" en cm: una persona tiene 17
+      tubos = [1, 3, 5, 7, 9, 11].map((m, k) => {
+        const f = (8750 / largo) * m;
+        return { c: f * 0.8, a: f * 1.12, w: 60 + f * 0.09, v: k ? 0.85 ** (k - 1) : 0.3, y1: 0, y2: 0, mueve: vaga(5) };
+      });
+    let fase = 0, ciclo = 1, golpe = 1, par = 0, previo = 0, sopla = 0, e1 = 0, e2 = 0,
+      roto, paso, fVoz, fAire;
+    for (let i = 0; i < n; i++) {
+      // Lo que cambia despacio se calcula cada 32 muestras, para que no tarde en un celular
+      if (i % 32 === 0) {
+        const x = i / n,
+          boquea = Math.max(0, Math.min(1, curva(ABIERTA, x) + abre() * 0.13));
+        roto = Math.max(0, Math.min(1, ronco + rasgo() * 0.45)); // a ratos se quiebra más
+        paso = (base * curva(altura, x) * (1 + lento() * 0.07 + medio() * 0.035)) / hz;
+        // El traqueteo corta la voz a golpes disparejos, como un gruñido de animal grande
+        fVoz = curva(FUERZA_VOZ, x) * (1 + pulso() * 0.22) * (1 - traqueteo * Math.max(0, 0.5 + traca()));
+        fAire = 0.4 * aire * curva(FUERZA_AIRE, x);
+        for (const t of tubos) {
+          const f = (t.c + (t.a - t.c) * boquea) * (1 + t.mueve() * 0.05),
+            r = Math.exp((-Math.PI * t.w * (1 + roto * 0.5)) / hz);
+          t.r2 = r * r;
+          t.k = 2 * r * Math.cos((2 * Math.PI * f) / hz);
+          t.g = ((1 - t.r2) / 2) * t.v;
+        }
+      }
+      fase += paso * ciclo;
+      if (fase >= 1) {
+        fase -= 1;
+        par ^= 1;
+        ciclo = 1 + al(-0.05, 0.05) * roto; // cada vibración dura distinto
+        golpe = 1 - Math.random() * 0.35 * roto - (par ? 0.5 * roto : 0); // y pega distinto
+      }
+      // Las cuerdas se abren despacio y se cierran de golpe
+      const abierto = fase < 0.62 ? Math.sin(2.534 * fase) ** 2 : fase < 0.78 ? Math.cos(9.817 * (fase - 0.62)) : 0,
+        flujo = abierto * golpe;
+      sopla += (al(-1, 1) - sopla) * 0.5;
+      const entra = ((flujo - previo) / paso / 9) * fVoz + sopla * fAire * (0.35 + abierto * 0.9);
+      previo = flujo;
+      let sale = 0;
+      for (const t of tubos) {
+        const y = t.g * (entra - e2) + t.k * t.y1 - t.r2 * t.y2;
+        t.y2 = t.y1;
+        t.y1 = y;
+        sale += y;
+      }
+      e2 = e1;
+      e1 = entra;
+      seco[i] = sale;
+    }
+    return seco;
+  }
+  // Mezcla varias gargantas, raspa un poco y agrega el eco de la calle
+  function mezclaGritos(hz, voces) {
+    const largo = Math.max(...voces.map((v) => (v.espera || 0) + v.dura)) + 0.7,
+      d = new Float32Array(Math.floor(hz * largo));
+    for (const v of voces) {
+      const g = grito(hz, v), ini = Math.floor((v.espera || 0) * hz);
+      let e = 0;
+      for (const m of g) e += m * m;
+      const k = v.vol / Math.sqrt(e / g.length);
+      for (let i = 0; i < g.length; i++) d[ini + i] += g[i] * k;
+    }
+    let pico = 0;
+    for (let i = 0; i < d.length; i++) d[i] = Math.tanh(d[i] * 1.1);
+    // Eco de la calle: muchos rebotes sueltos al azar, para que no zumbe
+    const limpio = d.slice();
+    for (let k = 0; k < 36; k++) {
+      const s = al(0.02, 0.6),
+        v = 0.16 * Math.exp(-s * 5) * (Math.random() < 0.5 ? -1 : 1),
+        q = Math.floor(s * hz);
+      let opaco = 0;
+      for (let i = q; i < d.length; i++) {
+        opaco += (limpio[i - q] - opaco) * 0.45;
+        d[i] += opaco * v;
+      }
+    }
+    for (const m of d) pico = Math.max(pico, Math.abs(m));
+    const fin = hz * 0.15;
+    for (let i = 0; i < d.length; i++) d[i] *= Math.min(1, (d.length - i) / fin) / pico;
+    return d;
+  }
+  // tono en hertz; ronco, aire y traqueteo de 0 a 1; largo = centímetros de garganta; espera en segundos
+  const CAE = [[0, 0.75], [0.1, 1.25], [0.3, 1.05], [0.55, 0.9], [0.8, 0.6], [1, 0.42]]; // cómo sube y cae el tono
+  const GRITO_JEFE = [
+    { tono: 56, ronco: 0.6, aire: 0.22, largo: 44, traqueteo: 0.6, altura: CAE, dura: 2.3, vol: 1 },
+    { tono: 83, ronco: 0.85, aire: 0.2, largo: 34, traqueteo: 0.75, altura: CAE, dura: 2.2, vol: 0.8, espera: 0.04 },
+  ];
+  let gritado;
+  function gritoFinal() {
+    if (!gritado) {
+      const hz = 22050,
+        d = mezclaGritos(hz, GRITO_JEFE);
+      gritado = ctx.createBuffer(1, d.length, hz);
+      gritado.getChannelData(0).set(d);
+    }
+    return gritado;
+  }
+
   const gemidos = [
     // lamento largo
     (v) => voz({ f: al(110, 140), fin: 80, dur: al(1, 1.3), vol: 0.9 * v, boca: [[380, 750, 1], [850, 1250, 0.8]], gorgoteo: 9 }),
@@ -137,6 +270,58 @@ const son = (() => {
     escupe() {
       ruido("bandpass", 2200, 500, 0.18, 1.3, 0, 1.5);
       tono("sine", 420, 130, 0.16, 0.35);
+    },
+    /* El jefe: toma aire, ruge con tres gargantas a la vez (una honda, una ronca
+       y un alarido encima) y termina castañeteando los dientes */
+    rugido() {
+      ruido("bandpass", 300, 1100, 0.4, 0.5, 0, 1.5);
+      voz({ f: 58, fin: 36, dur: 2.1, vol: 1, boca: [[240, 720, 1], [600, 1350, 0.8]], gorgoteo: 11, espera: 0.3 });
+      voz({ f: 91, fin: 50, dur: 1.8, vol: 0.75, boca: [[420, 950, 1], [1500, 800, 0.6]], gorgoteo: 21, espera: 0.34 });
+      voz({ f: 330, fin: 130, dur: 1.2, vol: 0.4, boca: [[1100, 700, 1], [2600, 1500, 0.8]], gorgoteo: 43, espera: 0.45 });
+      tono("sine", 62, 28, 1.8, 0.7, 0.3);
+      dientes(9, 2.1, 0.8);
+    },
+    // Te busca: alarido que se desploma y un golpe en el suelo. Es largo: suena cada varios segundos
+    jefeGrune() {
+      voz({ f: 260, fin: 45, dur: 2.2, vol: 0.8, boca: [[1000, 300, 1], [2300, 700, 0.7]], gorgoteo: 34 });
+      voz({ f: 80, fin: 30, dur: 2.5, vol: 1, boca: [[600, 220, 1], [1200, 450, 0.7]], gorgoteo: 9 });
+      ruido("lowpass", 500, 60, 0.7, 1, 1.7);
+      tono("sine", 90, 26, 0.9, 0.5, 1.7);
+      dientes(12, 2.2, 0.6);
+    },
+    // Avisa el golpe: toma aire y ruge corto
+    jefeAmenaza() {
+      ruido("bandpass", 350, 1300, 0.25, 0.6, 0, 1.5);
+      voz({ f: 64, fin: 48, dur: 0.95, vol: 1, boca: [[260, 800, 1], [650, 1450, 0.8]], gorgoteo: 13, espera: 0.12 });
+      voz({ f: 97, fin: 70, dur: 0.85, vol: 0.7, boca: [[450, 1000, 1], [1500, 900, 0.6]], gorgoteo: 23, espera: 0.14 });
+    },
+    // Junta ácido: arcadas hondas, con burbujas espesas
+    jefeJunta() {
+      for (const [f, e] of [[60, 0], [68, 0.27], [78, 0.52]])
+        voz({ f, fin: f * 0.8, dur: 0.38, vol: 0.9, boca: [[250, 620, 1], [750, 1200, 0.5]], gorgoteo: 15, espera: e });
+      for (let i = 0; i < 9; i++) ruido("bandpass", al(260, 420), al(600, 900), 0.08, 0.7, i * 0.08, 8);
+    },
+    // Lanza ácido: vomita con un rugido y el ácido sale a chorros
+    jefeLanza() {
+      voz({ f: 88, fin: 46, dur: 0.9, vol: 1, boca: [[850, 300, 1], [1600, 700, 0.7]], gorgoteo: 20 });
+      ruido("bandpass", 1300, 350, 0.5, 0.8, 0.02, 0.8);
+      for (let i = 0; i < 4; i++) ruido("bandpass", al(500, 900), 220, 0.14, 0.8, 0.06 + i * 0.07, 3);
+    },
+    // Muere: un bramido gutural que se extiende, se quiebra y se apaga en puro aire
+    jefeMuere() {
+      const s = ctx.createBufferSource(),
+        v = ctx.createGain();
+      s.buffer = gritoFinal();
+      v.gain.value = 0.5;
+      s.connect(v).connect(salida);
+      s.start();
+    },
+    // Golpea: el tentáculo corta el aire, truena contra el suelo y el jefe ladra
+    latigazo() {
+      ruido("bandpass", 250, 1500, 0.18, 0.8, 0, 1);
+      ruido("lowpass", 900, 70, 0.35, 1.3, 0.12);
+      ruido("bandpass", 420, 160, 0.25, 1, 0.13, 1);
+      voz({ f: 105, fin: 48, dur: 0.6, vol: 0.9, boca: [[700, 260, 1], [1400, 600, 0.7]], gorgoteo: 24, espera: 0.08 });
     },
     dano() {
       ruido("bandpass", 1400, 300, 0.18, 1.2);
@@ -277,6 +462,8 @@ const son = (() => {
       ctx.resume();
     } catch (e) {}
   };
+  // Calcula el grito del jefe desde antes, para que no se trabe al derrotarlo
+  son.preparar = () => ctx && gritoFinal();
   let enPausa = false;
   const despierta = () => ctx && !enPausa && !document.hidden && ctx.resume();
   son.pausa = (si) => {

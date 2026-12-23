@@ -72,7 +72,7 @@ const guarda = (clave, valor) => {
   } catch (e) {}
 };
 // TEMPORAL, para probar: al abrir el juego entra directo a esta misión. Con 0 se juega normal
-const PRUEBA = 3;
+const PRUEBA = 0;
 let probando = PRUEBA > 0;
 try {
   if (sessionStorage.getItem("culiacan_directo")) probando = false; // elegiste otra en MISIONES

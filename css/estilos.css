@@ -286,6 +286,18 @@ button {
   display: grid;
   gap: 12px;
 }
+/* JUGAR a todo lo ancho; debajo, MISIONES e INVITAR lado a lado */
+#opciones {
+  grid-template-columns: 1fr 1fr;
+}
+#opciones > *,
+#elegir[hidden] ~ #invitar {
+  grid-column: 1 / -1;
+}
+#opciones #elegir:not([hidden]),
+#elegir:not([hidden]) ~ #invitar {
+  grid-column: span 1;
+}
 #destino {
   margin: 0;
   text-align: center;
@@ -527,9 +539,92 @@ button {
     grid-template-columns: repeat(3, 1fr);
     width: 52vw;
   }
+  /* Con MISIONES van tres botones en una fila; sin él, dos */
+  #opciones {
+    grid-template-columns: repeat(6, 1fr);
+    width: 52vw;
+  }
+  #opciones #destino ~ button:nth-of-type(n) {
+    grid-column: span 2;
+  }
+  #opciones #destino[hidden] ~ button:nth-of-type(n) {
+    grid-column: span 3;
+  }
   #destino,
-  #menu .volver,
-  #destino[hidden] + #entrar {
+  #menu .volver {
     grid-column: 1 / -1;
   }
+}
+
+/* Invitar a un amigo */
+#sala {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #070d14d9;
+  color: #fff0c9;
+}
+#sala[hidden],
+#sala [hidden] {
+  display: none;
+}
+#sala > div {
+  box-sizing: border-box;
+  width: min(100%, 360px);
+  max-height: 100%;
+  overflow: auto;
+  padding: 22px;
+  display: grid;
+  gap: 12px;
+  text-align: center;
+  background: #14213d;
+  border: 2px solid #fca311;
+  border-radius: 14px;
+}
+#sala h2,
+#sala p {
+  margin: 0;
+  text-wrap: balance;
+}
+#sala h2 {
+  font-size: 24px;
+  color: #fca311;
+}
+#sala p {
+  font-size: 16px;
+  line-height: 1.45;
+}
+#sala #salaNota {
+  font-size: 14px;
+  color: #c09bff;
+}
+#salaNota:empty {
+  display: none;
+}
+#sala button {
+  margin: 0;
+  min-height: 48px;
+  font-size: 16px;
+  touch-action: manipulation;
+}
+#sala #salaCopiar {
+  background: #457b9d;
+}
+#sala #salaNo {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+/* Solo cuando juegas con alguien */
+#salirSala {
+  display: none;
+}
+.condos #salirSala {
+  display: inline-block;
+  margin: 10px 0 0;
+  min-height: 44px;
+  touch-action: manipulation;
 }

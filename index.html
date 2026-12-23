@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Zombis en Culiacán</title>
     <!-- Al cambiar estilos o código, sube el número de ?v= para que el navegador no use la copia vieja -->
-    <link rel="stylesheet" href="css/estilos.css?v=45" />
+    <link rel="stylesheet" href="css/estilos.css?v=46" />
   </head>
   <body>
     <div id="portada" hidden>
@@ -17,6 +17,7 @@
           <p id="destino" hidden></p>
           <button id="entrar" data-texto="JUGAR" aria-label="Jugar"><canvas></canvas></button>
           <button id="elegir" data-texto="MISIONES" data-hueca aria-label="Misiones" hidden><canvas></canvas></button>
+          <button id="invitar" data-texto="INVITAR" data-hueca aria-label="Invitar a un amigo"><canvas></canvas></button>
           <!-- Se mostrará cuando exista el minijuego para aprender -->
           <button id="aprender" data-texto="APRENDER" data-hueca aria-label="Aprender" hidden><canvas></canvas></button>
         </div>
@@ -32,6 +33,17 @@
         <p id="historia"></p>
         <button id="seguir"><canvas></canvas></button>
         <button id="otro" hidden></button>
+      </div>
+    </div>
+    <!-- Invitar a un amigo, o entrar a su partida -->
+    <div id="sala" hidden>
+      <div role="dialog" aria-labelledby="salaTitulo">
+        <h2 id="salaTitulo"></h2>
+        <p id="salaTexto" aria-live="polite"></p>
+        <p id="salaNota" aria-live="polite"></p>
+        <button id="salaSi" hidden></button>
+        <button id="salaCopiar" hidden></button>
+        <button id="salaNo" hidden></button>
       </div>
     </div>
     <canvas id="c"></canvas>
@@ -55,6 +67,7 @@
           <span class="pc">Haz clic o presiona P para continuar</span>
           <span class="movil">Toca la pantalla para continuar</span>
         </p>
+        <button id="salirSala">Salir de la partida</button>
       </div>
     </div>
     <div class="p" id="msg"></div>
@@ -79,12 +92,14 @@
         <button id="disparo">Disparar</button>
       </div>
     </div>
-    <script src="js/sonido.js?v=45"></script>
-    <script src="js/dibujo.js?v=45"></script>
-    <script src="js/portada.js?v=45"></script>
-    <script src="js/escenas.js?v=45"></script>
-    <script src="js/lomita.js?v=45"></script>
-    <script src="js/jefe.js?v=45"></script>
-    <script src="js/juego.js?v=45"></script>
+    <script src="js/sonido.js?v=46"></script>
+    <script src="js/dibujo.js?v=46"></script>
+    <script src="js/portada.js?v=46"></script>
+    <script src="js/escenas.js?v=46"></script>
+    <script src="js/lomita.js?v=46"></script>
+    <script src="js/jefe.js?v=46"></script>
+    <script src="js/red.js?v=46"></script>
+    <script src="js/amigo.js?v=46"></script>
+    <script src="js/juego.js?v=46"></script>
   </body>
 </html>

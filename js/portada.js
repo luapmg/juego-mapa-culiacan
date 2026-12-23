@@ -43,7 +43,7 @@ function palma(k, x, y, h, inclina, color) {
 function hacerFondo() {
   const [c, k] = lienzo(W, H), a = azar(5);
   // La catedral cabe siempre entre el título y el suelo
-  const u = Math.min(W, H * 0.62, ancha ? 1e9 : (suelo - ty - titulo.h + 14) / 0.86);
+  const u = Math.max(W * 0.25, Math.min(W, H * 0.62, ancha ? 1e9 : (suelo - ty - titulo.h + 14) / 0.86));
   const cielo = k.createLinearGradient(0, 0, 0, suelo);
   for (const [p, q] of [[0, "#07131a"], [0.4, "#113036"], [0.72, "#5b4a2c"], [1, "#c2601c"]]) cielo.addColorStop(p, q);
   k.fillStyle = cielo; k.fillRect(0, 0, W, H);

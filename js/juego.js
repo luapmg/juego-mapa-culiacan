@@ -78,7 +78,10 @@ try {
   if (sessionStorage.getItem("culiacan_directo")) probando = false; // elegiste otra en MISIONES
 } catch (e) {}
 let desbloqueada = Math.max(guardado("culiacan_desbloqueada"), PRUEBA - 1);
-const NUMERO = probando ? PRUEBA - 1 : Math.min(guardado("culiacan_mision"), desbloqueada),
+// Quien llega invitado juega la misión de su amigo, aunque no la haya desbloqueado
+const NUMERO = amigo.mision !== null
+    ? Math.max(0, Math.min(amigo.mision, MISIONES.length - 1))
+    : probando ? PRUEBA - 1 : Math.min(guardado("culiacan_mision"), desbloqueada),
   MISION = MISIONES[NUMERO];
 // Cambiar de misión carga la página de nuevo, con el otro mapa
 function irAMision(n) {
@@ -239,6 +242,16 @@ function irAlInicio() {
   const lejos = (p) => Math.hypot(p.x - MISION.inicio[0], p.y - MISION.inicio[1]),
     s = red.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
   yo = { x: s.x, y: s.y };
+  // El invitado empieza a unos pasos, para que no salgan encimados
+  if (amigo.juntos && !dueto.anfitrion) {
+    for (let a = 0; a < 6.28; a += 0.39) {
+      const x = s.x + Math.cos(a) * 6,
+        y = s.y + Math.sin(a) * 6;
+      if (!enAsfalto(x, y) || !libre(x, y)) continue;
+      yo = { x, y };
+      break;
+    }
+  }
   mira = Math.atan2(-yo.y, -yo.x);
 }
 function contar() {
@@ -474,7 +487,7 @@ const nombresDe = (l) => [...new Set(l.map((z) => z.nombre))];
 const liberadas = () => nombresDe(zonas).filter((n) => zonas.every((l) => l.nombre !== n || l.libre)).length;
 function sembrarZombis() {
   zonas = [];
-  if (!CON_ZOMBIS) return;
+  if (!CON_ZOMBIS || amigo.juntos) return;
   zonas = MISION.lugares.map((l) => {
     const [x, y] = xy(l.lat, l.lon);
     return { ...l, x, y, libre: false };
@@ -519,6 +532,7 @@ function repartir(puntos, cuantos, separacion, zona) {
 let botiquines = [];
 function sembrarBotiquines() {
   botiquines = [];
+  if (amigo.juntos) return;
   const pon = (puntos) => {
     // Separados entre sí, y no donde empiezas
     const p = azar(
@@ -617,7 +631,7 @@ function dibujaObjetivo() {
   g.fillText(lineas[1], 18, 39);
   if (meta) dibujaFlecha(meta);
 }
-function dibujaFlecha(meta) {
+function dibujaFlecha(meta, color = "#ffee32") {
   const [x, y] = px(meta.x, meta.y);
   if (x > 30 && x < W - 30 && y > 30 && y < H - 30) return; // ya se ve en pantalla
   const a = Math.atan2(y - H / 2, x - W / 2),
@@ -631,7 +645,7 @@ function dibujaFlecha(meta) {
   g.lineTo(-4, 0);
   g.lineTo(-10, 12);
   g.closePath();
-  g.fillStyle = "#ffee32";
+  g.fillStyle = color;
   g.fill();
   g.strokeStyle = "#14213d";
   g.lineWidth = 3;
@@ -770,6 +784,7 @@ function pausar(si) {
   $("pausar").textContent = si ? "▶" : "⏸";
   $("pausar").setAttribute("aria-label", si ? "Continuar" : "Pausa");
   son.pausa(si);
+  amigo.avisar(true);
 }
 const juntos = (l) => nombresDe(l).join(" y "),
   mayuscula = (t) => t[0].toUpperCase() + t.slice(1);
@@ -901,7 +916,7 @@ function mover(dt) {
   else {
     revisarZonas();
     // Sin zombis (modo de prueba), el jefe sale al acercarte al templo
-    const despejado = zonas.length ? zonas.every((l) => l.libre) : MISION.jefe && (jefe || Math.hypot(yo.x, yo.y) < 50);
+    const despejado = zonas.length ? zonas.every((l) => l.libre) : MISION.jefe && !amigo.juntos && (jefe || Math.hypot(yo.x, yo.y) < 50);
     if (despejado) {
       if (MISION.jefe && !jefe) sacarJefe();
       else if (!jefe || jefe.vida <= 0) termina(true);
@@ -1230,11 +1245,15 @@ function dibujaZombi(z, x, y) {
   g.restore();
 }
 // Héroe visto desde arriba; el ángulo 0 mira a la derecha
-function dibujaHeroe(x, y) {
+// Sin "quien" eres tú; con él, el amigo con el que juegas
+function dibujaHeroe(x, y, quien) {
+  const { rumbo, pasos, chamarra, brillo, manga, gorra, visera, insignia } = quien || {
+    rumbo: mira, pasos: andar, chamarra: "#e63946", brillo: "#ff8089", manga: "#c92a37", gorra: "#2667b0", visera: "#1d4e89", insignia: "#ffd60a",
+  };
   const borde = "#101a30",
     piel = "#e8b384",
-    paso = Math.sin(andar) * 6,
-    culatazo = jugando && recarga > 0.16 ? -2 : 0;
+    paso = Math.sin(pasos) * 6,
+    culatazo = !quien && jugando && recarga > 0.16 ? -2 : 0;
   // figura rellena con contorno, para que resalte sobre la calle
   const forma = (color, trazo) => {
     g.beginPath();
@@ -1248,7 +1267,7 @@ function dibujaHeroe(x, y) {
   disco(x + 4, y + 6, 12 * TAM, "#0005");
   g.save();
   g.translate(x, y);
-  g.rotate(mira);
+  g.rotate(rumbo);
   g.scale(TAM * 1.1, TAM * 1.1);
   g.lineCap = g.lineJoin = "round";
   // botas que dan el paso
@@ -1259,8 +1278,8 @@ function dibujaHeroe(x, y) {
   forma("#8aa04c", () => g.roundRect(-12, -4.5, 4, 9, 1.5));
   linea([[-12, -6.5], [-6, -6.5]], "#3d4a20", 1.2);
   // chamarra
-  forma("#e63946", () => g.ellipse(-1, 0, 7.5, 12.5, 0, 0, 7));
-  linea([[-3, -10.5], [-4.5, -6]], "#ff8089", 1.6);
+  forma(chamarra, () => g.ellipse(-1, 0, 7.5, 12.5, 0, 0, 7));
+  linea([[-3, -10.5], [-4.5, -6]], brillo, 1.6);
   // arma: culata de madera, cuerpo y cañón
   g.save();
   g.translate(culatazo, 0);
@@ -1274,7 +1293,7 @@ function dibujaHeroe(x, y) {
     [[-1, 10], [8, 9.5], [10, 3.5]],
   ]) {
     linea(brazo, borde, 6.8);
-    linea(brazo, "#c92a37", 4.4);
+    linea(brazo, manga, 4.4);
   }
   forma(piel, () => g.arc(19, -2.2, 2.7, 0, 7));
   forma(piel, () => g.arc(10.5, 3, 2.7, 0, 7));
@@ -1282,10 +1301,10 @@ function dibujaHeroe(x, y) {
   // cabeza: orejas y gorra con visera hacia donde mira
   forma(piel, () => g.arc(-0.5, -5.8, 1.9, 0, 7));
   forma(piel, () => g.arc(-0.5, 5.8, 1.9, 0, 7));
-  forma("#1d4e89", () => g.ellipse(4, 0, 4.5, 4.6, 0, -Math.PI / 2, Math.PI / 2));
-  forma("#2667b0", () => g.arc(-0.5, 0, 6.2, 0, 7));
-  linea([[-5.5, 0], [4.5, 0]], "#1d4e89", 1);
-  disco(-0.5, 0, 1.3, "#ffd60a");
+  forma(visera, () => g.ellipse(4, 0, 4.5, 4.6, 0, -Math.PI / 2, Math.PI / 2));
+  forma(gorra, () => g.arc(-0.5, 0, 6.2, 0, 7));
+  linea([[-5.5, 0], [4.5, 0]], visera, 1);
+  disco(-0.5, 0, 1.3, insignia);
   disco(-2, -2.8, 1.6, "#ffffff40");
   g.restore();
 }
@@ -1388,6 +1407,7 @@ function dibuja() {
   // personaje
   const cx = W / 2,
     cy = H / 2;
+  amigo.dibuja();
   dibujaHeroe(cx, cy);
   for (const [x0, y0, r, tipo] of arboles) {
     const [x, y] = px(x0, y0);
@@ -1477,6 +1497,7 @@ function dibuja() {
   efectos();
   dibujaObjetivo();
   dibujaVidaJefe();
+  amigo.dibujaDatos();
   mi.clearRect(0, 0, 160, 160);
   const m = (p) => [80 + (p[0] * 80) / RADIO, 80 + (p[1] * 80) / RADIO];
   mi.strokeStyle = "#8d99ae";
@@ -1495,6 +1516,7 @@ function dibuja() {
   // Los zombis no salen en el minimapa: hay que descubrirlos
   for (const l of zonas) punto([l.x, l.y], l.libre ? "#52d160" : "#ffee32", 6);
   for (const b of botiquines) punto([b.x, b.y], "#fff", 2.5);
+  if (amigo.donde) punto([amigo.donde.x, amigo.donde.y], "#a66bff", 5);
   // Tú: flecha celeste con borde blanco que apunta hacia donde miras, y un aro que late
   const [mx, my] = m([yo.x, yo.y]),
     late = (reloj * 0.8) % 1;
@@ -1537,6 +1559,7 @@ function paso(t) {
   const dt = Math.min((t - antes) / 1000, 0.05);
   antes = t;
   if (!listo || portada.visible || escenas.visible) return; // esas pantallas tapan el mapa
+  amigo.turno();
   if (pausado) return dibuja(); // se sigue dibujando por si giran el celular
   mover(dt);
   // Teclado: un toque solo gira; al mantener, camina girando suavemente. El celular usa la palanca
@@ -1796,8 +1819,9 @@ try {
   directo = probando || sessionStorage.getItem("culiacan_directo");
   sessionStorage.removeItem("culiacan_directo");
 } catch (e) {}
-if (directo) presentar();
+if (directo && amigo.mision === null) presentar();
 else abrirPortada();
+amigo.preparar();
 async function bajar() {
   $("estado").textContent = "Cargando el mapa…";
   $("manual").hidden = true;

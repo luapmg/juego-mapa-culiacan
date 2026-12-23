@@ -3,7 +3,11 @@
 const amigo = (() => {
   const RETRASO = [110, 400], // ms: se le dibuja un poquito en el pasado, para que camine parejo; más si la red es mala
     CADA = 50; // ms entre avisos de dónde estoy
-  const ROPA = { chamarra: "#8338ec", brillo: "#c09bff", manga: "#6a24cf", gorra: "#ffb703", visera: "#c98a00", insignia: "#14213d" };
+  // Cada quien tiene su color, el mismo en los dos celulares: rojo quien invita (y quien juega solo), morado quien entra
+  const ROJO = { chamarra: "#e63946", brillo: "#ff8089", manga: "#c92a37", gorra: "#2667b0", visera: "#1d4e89", insignia: "#ffd60a", senal: "#ff4d5a", letra: "#ffc2c6" },
+    MORADO = { chamarra: "#8338ec", brillo: "#c09bff", manga: "#6a24cf", gorra: "#ffb703", visera: "#c98a00", insignia: "#14213d", senal: "#a66bff", letra: "#d9c2ff" };
+  const miRopa = () => (entro && !dueto.anfitrion ? MORADO : ROJO),
+    suRopa = () => (dueto.anfitrion ? MORADO : ROJO);
   const $ = (id) => document.getElementById(id);
   const url = new URLSearchParams(location.search);
   let guardada = null;
@@ -79,7 +83,7 @@ const amigo = (() => {
     document.body.classList.add("condos");
     portada.ocultar();
     iniciar();
-    aviso("¡Ya están juntos! Sigue la flecha morada");
+    aviso(`¡Ya están juntos! Sigue la flecha ${dueto.anfitrion ? "morada" : "roja"}`);
   }
   dueto.alCambiar = (e) => {
     if (e === "juntos") {
@@ -87,7 +91,7 @@ const amigo = (() => {
       pasados = [];
       seFue = false;
       if (entro) return arrancar();
-      texto("¡Conectados!", "Empieza el paseo…");
+      texto("¡Conectados!", "Iniciando partida…");
       boton("salaSi", null);
       boton("salaCopiar", null);
       setTimeout(arrancar, 900);
@@ -153,8 +157,13 @@ const amigo = (() => {
   }
   return {
     mision,
-    ROPA,
     avisar,
+    get miRopa() {
+      return miRopa();
+    },
+    get color() {
+      return suRopa().senal;
+    },
     get juntos() {
       return entro;
     },
@@ -171,7 +180,7 @@ const amigo = (() => {
       const [x, y] = px(visto.x, visto.y);
       if (x < -60 || x > W + 60 || y < -60 || y > H + 60) return;
       g.globalAlpha = dueto.estado === "juntos" ? 1 : 0.45;
-      dibujaHeroe(x, y, { ...ROPA, rumbo: visto.rumbo, pasos: visto.pasos });
+      dibujaHeroe(x, y, { ...suRopa(), rumbo: visto.rumbo, pasos: visto.pasos });
       g.globalAlpha = 1;
     },
     // Va encima de árboles y edificios, para no perderlo de vista
@@ -186,9 +195,9 @@ const amigo = (() => {
         g.lineWidth = 4;
         g.strokeStyle = "#14213d";
         g.strokeText(t, x, y - 20 * TAM - 6);
-        g.fillStyle = "#d9c2ff";
+        g.fillStyle = suRopa().letra;
         g.fillText(t, x, y - 20 * TAM - 6);
-        dibujaFlecha(visto, "#a66bff");
+        dibujaFlecha(visto, suRopa().senal);
       }
       g.font = "700 13px system-ui";
       g.textAlign = "left";

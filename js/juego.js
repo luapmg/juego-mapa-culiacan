@@ -1247,9 +1247,7 @@ function dibujaZombi(z, x, y) {
 // Héroe visto desde arriba; el ángulo 0 mira a la derecha
 // Sin "quien" eres tú; con él, el amigo con el que juegas
 function dibujaHeroe(x, y, quien) {
-  const { rumbo, pasos, chamarra, brillo, manga, gorra, visera, insignia } = quien || {
-    rumbo: mira, pasos: andar, chamarra: "#e63946", brillo: "#ff8089", manga: "#c92a37", gorra: "#2667b0", visera: "#1d4e89", insignia: "#ffd60a",
-  };
+  const { rumbo, pasos, chamarra, brillo, manga, gorra, visera, insignia } = quien || { ...amigo.miRopa, rumbo: mira, pasos: andar };
   const borde = "#101a30",
     piel = "#e8b384",
     paso = Math.sin(pasos) * 6,
@@ -1516,7 +1514,7 @@ function dibuja() {
   // Los zombis no salen en el minimapa: hay que descubrirlos
   for (const l of zonas) punto([l.x, l.y], l.libre ? "#52d160" : "#ffee32", 6);
   for (const b of botiquines) punto([b.x, b.y], "#fff", 2.5);
-  if (amigo.donde) punto([amigo.donde.x, amigo.donde.y], "#a66bff", 5);
+  if (amigo.donde) punto([amigo.donde.x, amigo.donde.y], amigo.color, 5);
   // Tú: flecha celeste con borde blanco que apunta hacia donde miras, y un aro que late
   const [mx, my] = m([yo.x, yo.y]),
     late = (reloj * 0.8) % 1;

@@ -278,3 +278,26 @@ button {
   font-size: 40px;
   color: #fca311;
 }
+
+/* Selección de misiones en la pantalla de inicio */
+#texto b {
+  font-size: 1.25em;
+  color: #fca311;
+}
+#misiones {
+  margin-top: 18px;
+}
+#misiones button {
+  padding: 6px 12px;
+  background: #ffffff22;
+  font-weight: 600;
+}
+#misiones .elegida {
+  background: none;
+  box-shadow: inset 0 0 0 2px #fca311;
+  cursor: default;
+}
+#misiones button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

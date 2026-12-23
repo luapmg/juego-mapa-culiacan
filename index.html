@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Zombis en Culiacán</title>
     <!-- Al cambiar estilos o código, sube el número de ?v= para que el navegador no use la copia vieja -->
-    <link rel="stylesheet" href="css/estilos.css?v=19" />
+    <link rel="stylesheet" href="css/estilos.css?v=20" />
   </head>
   <body>
     <canvas id="c"></canvas>
@@ -18,14 +18,14 @@
     <div id="inicio">
       <div>
         <h1>Zombis en Culiacán</h1>
-        <p>
-          Los zombis invadieron el centro.<br />Libera los lugares emblemáticos, uno por uno.
-        </p>
+        <p id="texto"></p>
         <p>
           <span class="pc">Flechas o WASD para caminar · Espacio para disparar · Shift para correr</span>
           <span class="movil">🕹️ Gira hacia donde empujes<br />🔵 Mantén Correr para avanzar hacia donde miras<br />🔴 Dispara · Los botiquines te curan</span>
         </p>
+        <button id="siguiente" hidden>Siguiente misión</button>
         <button id="jugar">¡Jugar!</button>
+        <div id="misiones"></div>
         <p hidden>
           Opcional: cargar edificios de Overture Maps (.geojson)<br /><input
             type="file"
@@ -69,7 +69,7 @@
         <button id="disparo">Disparar</button>
       </div>
     </div>
-    <script src="js/sonido.js?v=19"></script>
-    <script src="js/juego.js?v=19"></script>
+    <script src="js/sonido.js?v=20"></script>
+    <script src="js/juego.js?v=20"></script>
   </body>
 </html>

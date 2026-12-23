@@ -1,12 +1,60 @@
-// Cada misión tiene su propio mapa, centrado en su edificio
-const MISION = {
-  nombre: "Santuario",
-  lat: 24.808215,
-  lon: -107.400559,
-  radio: 300, // metros del centro a la orilla; el minimapa muestra justo esto
-  inicio: [271, 258], // metros desde el centro: la calle más lejana de los lugares por liberar
-  datos: "datos/santuario/",
+/* Cada misión tiene su propio mapa, centrado en su edificio principal:
+   radio     metros del centro a la orilla; el minimapa muestra justo esto
+   inicio    metros desde el centro (derecha, abajo) donde empieza el personaje
+   lugares   los que hay que liberar, con los zombis que cuida cada uno
+   sueltos   zombis repartidos por las calles; estorban, pero no cuentan para ganar */
+const MISIONES = [
+  {
+    nombre: "El Santuario",
+    lat: 24.808215,
+    lon: -107.400559,
+    radio: 300,
+    inicio: [271, 258],
+    lugares: [
+      { nombre: "el Santuario", lat: 24.808201, lon: -107.400579, zombis: 15 },
+      { nombre: "la Plazuela Rosales", lat: 24.809443, lon: -107.401689, zombis: 15 },
+    ],
+    sueltos: 25,
+    mapa: "datos/santuario/map.osm",
+    edificios: "datos/santuario/edificios.geojson",
+  },
+  {
+    nombre: "La Catedral",
+    lat: 24.808711,
+    lon: -107.394109,
+    radio: 300,
+    inicio: [-281, 252],
+    lugares: [
+      { nombre: "la Catedral", lat: 24.808711, lon: -107.394109, zombis: 15 },
+      // Al final, porque es abierta y te rodean por todos lados
+      { nombre: "la Plazuela Obregón", lat: 24.809408, lon: -107.394393, zombis: 22 },
+    ],
+    sueltos: 30,
+    mapa: "datos/map.osm",
+    edificios: "datos/culiacan.geojson",
+  },
+];
+// Avance guardado en el navegador: misión elegida y última desbloqueada (empiezan en 0)
+const guardado = (clave) => {
+  try {
+    return Math.max(0, Math.min(MISIONES.length - 1, +localStorage.getItem(clave) || 0));
+  } catch (e) {
+    return 0;
+  }
 };
+const guarda = (clave, valor) => {
+  try {
+    localStorage.setItem(clave, valor);
+  } catch (e) {}
+};
+let desbloqueada = guardado("culiacan_desbloqueada");
+const NUMERO = Math.min(guardado("culiacan_mision"), desbloqueada),
+  MISION = MISIONES[NUMERO];
+// Cambiar de misión carga la página de nuevo, con el otro mapa
+function irAMision(n) {
+  guarda("culiacan_mision", n);
+  location.reload();
+}
 const LAT = MISION.lat,
   LON = MISION.lon,
   RADIO = MISION.radio,
@@ -244,7 +292,7 @@ let arboles = [],
   record = 0,
   reloj = 0;
 try {
-  record = +localStorage.getItem("culiacan_record_zombis") || 0;
+  record = +localStorage.getItem("culiacan_record_mision" + (NUMERO + 1)) || 0;
 } catch (e) {}
 const azar = (a) => a[(Math.random() * a.length) | 0];
 function aviso(t) {
@@ -366,9 +414,7 @@ function enAsfalto(x, y) {
 // Ponlo en false para pasear sin zombis
 const CON_ZOMBIS = true;
 // Objetivo: liberar los lugares de la misión. Todos los zombis aparecen al empezar y no salen más
-const ZOMBIS_POR_LUGAR = 15, // 5 brincadores, 3 escupidores y 7 verdes
-  ZOMBIS_SUELTOS = 25, // repartidos por las calles; estorban, pero no cuentan para ganar
-  VIDA_VERDE = 3, // tiros que aguanta cada tipo
+const VIDA_VERDE = 3, // tiros que aguanta cada tipo
   VIDA_BRINCADOR = 4, // el más resistente
   VIDA_ESCUPIDOR = 3,
   ALCANCE_BALA = 60, // metros que llega tu disparo; la línea de mira no cambia
@@ -390,9 +436,10 @@ const liberadas = () => zonas.filter((l) => l.libre).length;
 function sembrarZombis() {
   zonas = [];
   if (!CON_ZOMBIS) return;
-  // Si no se pudo cargar emblematicos.json, hay un solo lugar: donde empiezas
-  const lugares = emblemas.length ? emblemas : [{ nombre: "el centro", x: yo.x, y: yo.y }];
-  zonas = lugares.map((e) => ({ nombre: e.nombre, x: e.x, y: e.y, libre: false }));
+  zonas = MISION.lugares.map((l) => {
+    const [x, y] = xy(l.lat, l.lon);
+    return { ...l, x, y, libre: false };
+  });
   const aparte = red.filter((p) => Math.hypot(p.x - yo.x, p.y - yo.y) > DISTANCIA_ALERTA + 15); // que no te vean al empezar
   for (const zona of zonas)
     // En las calles más cercanas al lugar
@@ -402,18 +449,18 @@ function sembrarZombis() {
         .sort((a, b) => a.d - b.d)
         .slice(0, 60)
         .map((c) => c.p),
-      ZOMBIS_POR_LUGAR,
+      zona.zombis,
       9,
       zona,
     );
   // Los sueltos van en el resto de las calles, separados para que salgan de uno en uno
   repartir(
     aparte.filter((p) => zonas.every((l) => Math.hypot(p.x - l.x, p.y - l.y) > RADIO_SEGURO + 25)),
-    ZOMBIS_SUELTOS,
+    MISION.sueltos,
     25,
     null,
   );
-  aviso("Misión: libera " + zonas.map((l) => l.nombre).join(" y ") + ". ¡Sigue la flecha!");
+  aviso("Libera " + zonas.map((l) => l.nombre).join(" y ") + ". ¡Sigue la flecha!");
 }
 // Pone zombis al azar en esos puntos, separados entre sí mientras haya espacio
 function repartir(puntos, cuantos, separacion, zona) {
@@ -517,7 +564,7 @@ function dibujaObjetivo() {
   g.font = "700 13px system-ui";
   g.textAlign = "left";
   g.textBaseline = "middle";
-  const lineas = [`Liberados ${liberadas()} de ${zonas.length}`, `${lugar.nombre}: quedan ${suyos.length}`],
+  const lineas = [`Misión ${NUMERO + 1} · ${liberadas()} de ${zonas.length} liberados`, `Quedan ${suyos.length} en ${lugar.nombre}`],
     ancho = Math.max(...lineas.map((t) => g.measureText(t).width)) + 20;
   g.fillStyle = "#14213dd9";
   g.fillRect(8, 8, ancho, 44);
@@ -677,6 +724,23 @@ function pausar(si) {
   $("pausar").setAttribute("aria-label", si ? "Continuar" : "Pausa");
   son.pausa(si);
 }
+// Botones para elegir entre las misiones ya desbloqueadas
+function pintaMisiones() {
+  $("misiones").replaceChildren(
+    ...MISIONES.map((m, n) => {
+      const b = document.createElement("button");
+      b.textContent = (n > desbloqueada ? "🔒 " : "") + `${n + 1}. ${m.nombre}`;
+      b.disabled = n > desbloqueada;
+      if (n === NUMERO) b.className = "elegida";
+      else b.onclick = () => irAMision(n);
+      return b;
+    }),
+  );
+}
+$("texto").innerHTML =
+  `<b>Misión ${NUMERO + 1}: ${MISION.nombre}</b><br>Libera ${MISION.lugares.map((l) => l.nombre).join(" y ")}.<br>Acaba con todos los zombis de cada lugar.`;
+$("siguiente").onclick = () => irAMision(NUMERO + 1);
+pintaMisiones();
 function termina(gano) {
   jugando = false;
   $("pausar").hidden = true;
@@ -685,13 +749,20 @@ function termina(gano) {
   dedo = raton = null;
   if (puntos > record) {
     record = puntos;
-    try {
-      localStorage.setItem("culiacan_record_zombis", record);
-    } catch (e) {}
+    guarda("culiacan_record_mision" + (NUMERO + 1), record);
   }
-  $("inicio").querySelector("p").innerHTML =
-    `<b>${gano ? "¡Liberaste el centro de Culiacán!" : "Los zombis te alcanzaron."}</b><br>Lugares liberados: ${liberadas()} de ${zonas.length}<br>Puntos: ${puntos} · Récord: ${record}`;
-  $("jugar").textContent = "Otra vez";
+  const sigue = gano && NUMERO + 1 < MISIONES.length;
+  if (sigue && desbloqueada <= NUMERO) guarda("culiacan_desbloqueada", (desbloqueada = NUMERO + 1));
+  $("texto").innerHTML =
+    `<b>${gano ? `¡Misión ${NUMERO + 1} cumplida!` : "Los zombis te alcanzaron."}</b><br>` +
+    (gano
+      ? `Liberaste ${MISION.lugares.map((l) => l.nombre).join(" y ")}.`
+      : `Lugares liberados: ${liberadas()} de ${zonas.length}`) +
+    `<br>Puntos: ${puntos} · Récord: ${record}` +
+    (gano && !sigue ? "<br>¡Completaste todas las misiones!" : "");
+  $("jugar").textContent = gano ? "Jugar otra vez" : "Reintentar";
+  $("siguiente").hidden = !sigue;
+  pintaMisiones();
   $("inicio").style.display = "grid";
 }
 function mover(dt) {
@@ -1562,7 +1633,7 @@ async function bajar() {
   $("estado").textContent = "Cargando el mapa…";
   $("manual").hidden = true;
   // Primero el mapa guardado en el proyecto; internet solo si falta o está dañado
-  for (const u of [MISION.datos + "map.osm", API, "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q)]) {
+  for (const u of [MISION.mapa, API, "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q)]) {
     try {
       const r = await fetch(u, { signal: AbortSignal.timeout(45000) });
       if (!r.ok) throw Error(r.status);
@@ -1608,7 +1679,7 @@ $("extra").onchange = async (e) => cargarEdificios(await e.target.files[0].text(
 // Los edificios de la misión se cargan solos, después del mapa
 async function edificiosLocales() {
   try {
-    const r = await fetch(MISION.datos + "edificios.geojson");
+    const r = await fetch(MISION.edificios);
     if (r.ok) cargarEdificios(await r.text());
   } catch (e) {}
 }

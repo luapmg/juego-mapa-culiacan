@@ -4,6 +4,7 @@ const MISION = {
   lat: 24.808215,
   lon: -107.400559,
   radio: 300, // metros del centro a la orilla; el minimapa muestra justo esto
+  inicio: [271, 258], // metros desde el centro: la calle más lejana de los lugares por liberar
   datos: "datos/santuario/",
 };
 const LAT = MISION.lat,
@@ -146,14 +147,18 @@ function armar(els) {
       }
     }
   preparar();
-  {
-    const s = red.reduce((a, b) => (Math.hypot(a.x, a.y) <= Math.hypot(b.x, b.y) ? a : b));
-    yo = { x: s.x, y: s.y };
-  }
+  irAlInicio();
   listo = true;
   $("carga").style.display = "none";
   $("inicio").style.display = "grid";
   contar();
+}
+// Pone al personaje en la calle más cercana al inicio de la misión, mirando hacia el centro
+function irAlInicio() {
+  const lejos = (p) => Math.hypot(p.x - MISION.inicio[0], p.y - MISION.inicio[1]),
+    s = red.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+  yo = { x: s.x, y: s.y };
+  mira = Math.atan2(-yo.y, -yo.x);
 }
 function contar() {
   const n = lugares.filter((l) => halladas.has(l.n)).length;
@@ -360,8 +365,9 @@ function enAsfalto(x, y) {
 }
 // Ponlo en false para pasear sin zombis
 const CON_ZOMBIS = true;
-// Objetivo: liberar los lugares emblemáticos. Todos los zombis aparecen al empezar y no salen más
-const ZOMBIS_POR_LUGAR = 12, // 4 brincadores, 2 escupidores y 6 verdes
+// Objetivo: liberar los lugares de la misión. Todos los zombis aparecen al empezar y no salen más
+const ZOMBIS_POR_LUGAR = 15, // 5 brincadores, 3 escupidores y 7 verdes
+  ZOMBIS_SUELTOS = 25, // repartidos por las calles; estorban, pero no cuentan para ganar
   VIDA_VERDE = 3, // tiros que aguanta cada tipo
   VIDA_BRINCADOR = 4, // el más resistente
   VIDA_ESCUPIDOR = 3,
@@ -377,7 +383,7 @@ const ZOMBIS_POR_LUGAR = 12, // 4 brincadores, 2 escupidores y 6 verdes
   DANO_ACIDO = 12,
   ESPERA_SALTO = 0.4, // segundos agazapado antes de saltar: tu tiempo para esquivarlo
   RADIO_SEGURO = 45, // tamaño del círculo de cada lugar
-  BOTIQUINES_SUELTOS = 10, // además de uno cerca de cada lugar
+  BOTIQUINES_SUELTOS = 1, // además de uno cerca de cada lugar
   CURA_BOTIQUIN = 40;
 let zonas = [];
 const liberadas = () => zonas.filter((l) => l.libre).length;
@@ -387,26 +393,41 @@ function sembrarZombis() {
   // Si no se pudo cargar emblematicos.json, hay un solo lugar: donde empiezas
   const lugares = emblemas.length ? emblemas : [{ nombre: "el centro", x: yo.x, y: yo.y }];
   zonas = lugares.map((e) => ({ nombre: e.nombre, x: e.x, y: e.y, libre: false }));
-  for (const zona of zonas) {
-    // Las calles más cercanas al lugar, revueltas; nunca junto al personaje
-    const calles = red
-      .filter((p) => Math.hypot(p.x - yo.x, p.y - yo.y) > DISTANCIA_ALERTA + 15) // que no te vean al empezar
-      .map((p) => ({ p, d: Math.hypot(p.x - zona.x, p.y - zona.y) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 60)
-      .sort(() => Math.random() - 0.5);
-    for (let i = 0; i < ZOMBIS_POR_LUGAR && calles.length; i++) {
-      const libre = calles.findIndex((c) => zombis.every((z) => Math.hypot(c.p.x - z.x, c.p.y - z.y) > 9)),
-        { p } = calles.splice(Math.max(0, libre), 1)[0],
-        a = Math.random() * Math.PI * 2,
-        z = { x: p.x, y: p.y, v: 9 + Math.random() * 3, vida: VIDA_VERDE, a, alerta: false, zona };
-      // Los brincadores son los más rápidos y los que más aguantan
-      if (i % 3 === 0) Object.assign(z, { tipo: "brincador", vida: VIDA_BRINCADOR, estado: "corre", crono: 0 });
-      else if (i % 6 === 1) Object.assign(z, { tipo: "escupidor", v: 8, vida: VIDA_ESCUPIDOR, estado: "anda", crono: 1 });
-      zombis.push(z);
-    }
+  const aparte = red.filter((p) => Math.hypot(p.x - yo.x, p.y - yo.y) > DISTANCIA_ALERTA + 15); // que no te vean al empezar
+  for (const zona of zonas)
+    // En las calles más cercanas al lugar
+    repartir(
+      aparte
+        .map((p) => ({ p, d: Math.hypot(p.x - zona.x, p.y - zona.y) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 60)
+        .map((c) => c.p),
+      ZOMBIS_POR_LUGAR,
+      9,
+      zona,
+    );
+  // Los sueltos van en el resto de las calles, separados para que salgan de uno en uno
+  repartir(
+    aparte.filter((p) => zonas.every((l) => Math.hypot(p.x - l.x, p.y - l.y) > RADIO_SEGURO + 25)),
+    ZOMBIS_SUELTOS,
+    25,
+    null,
+  );
+  aviso("Misión: libera " + zonas.map((l) => l.nombre).join(" y ") + ". ¡Sigue la flecha!");
+}
+// Pone zombis al azar en esos puntos, separados entre sí mientras haya espacio
+function repartir(puntos, cuantos, separacion, zona) {
+  const quedan = [...puntos].sort(() => Math.random() - 0.5);
+  for (let i = 0; i < cuantos && quedan.length; i++) {
+    const lugar = quedan.findIndex((p) => zombis.every((z) => Math.hypot(p.x - z.x, p.y - z.y) > separacion)),
+      [p] = quedan.splice(Math.max(0, lugar), 1),
+      a = Math.random() * Math.PI * 2,
+      z = { x: p.x, y: p.y, v: 9 + Math.random() * 3, vida: VIDA_VERDE, a, alerta: false, zona };
+    // Los brincadores son los más rápidos y los que más aguantan
+    if (i % 3 === 0) Object.assign(z, { tipo: "brincador", vida: VIDA_BRINCADOR, estado: "corre", crono: 0 });
+    else if (i % 6 === 1) Object.assign(z, { tipo: "escupidor", v: 8, vida: VIDA_ESCUPIDOR, estado: "anda", crono: 1 });
+    zombis.push(z);
   }
-  aviso("Libera los " + zonas.length + " lugares del centro. ¡Sigue la flecha!");
 }
 // Botiquines en las calles: la única forma de recuperar vida
 let botiquines = [];
@@ -636,6 +657,7 @@ function empezar() {
   dedo = raton = null;
   $("inicio").style.display = "none";
   $("pausar").hidden = false;
+  irAlInicio();
   sembrarZombis();
   sembrarBotiquines();
 }

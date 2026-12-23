@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Zombis en Culiacán</title>
+    <!-- Al cambiar estilos o código, sube el número de ?v= para que el navegador no use la copia vieja -->
+    <link rel="stylesheet" href="css/estilos.css?v=16" />
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div class="p" id="hud">
+      <b id="calle">Centro de Culiacán</b>
+      <div id="cont"></div>
+      <div id="mis"></div>
+      <small>Flechas o WASD para caminar · Espacio para disparar · Shift para correr</small>
+    </div>
+    <div id="inicio">
+      <div>
+        <h1>Zombis en Culiacán</h1>
+        <p>
+          Los zombis invadieron el centro.<br />Libera los lugares emblemáticos, uno por uno.
+        </p>
+        <p>
+          <span class="pc">Flechas o WASD para caminar · Espacio para disparar · Shift para correr</span>
+          <span class="movil">🕹️ Gira hacia donde empujes<br />🔵 Mantén Correr para avanzar hacia donde miras<br />🔴 Dispara · Los botiquines te curan</span>
+        </p>
+        <button id="jugar">¡Jugar!</button>
+        <p hidden>
+          Opcional: cargar edificios de Overture Maps (.geojson)<br /><input
+            type="file"
+            id="extra"
+            accept=".geojson,.json"
+          /><br /><span id="extraest"></span>
+        </p>
+      </div>
+    </div>
+    <canvas class="p" id="mini" width="160" height="160"></canvas>
+    <button id="silencio" aria-label="Sonido"></button>
+    <button id="pausar" aria-label="Pausa" hidden>⏸</button>
+    <div id="pausa" hidden>
+      <div>
+        <h2>Pausa</h2>
+        <p>
+          <span class="pc">Haz clic o presiona P para continuar</span>
+          <span class="movil">Toca la pantalla para continuar</span>
+        </p>
+      </div>
+    </div>
+    <div class="p" id="msg"></div>
+    <div class="p" id="cred">© colaboradores de OpenStreetMap, Overture Maps (ODbL)</div>
+    <div class="p" id="carga">
+      <p id="estado">Cargando el mapa…</p>
+      <div id="manual" hidden>
+        <p>
+          Puedes cargarlo a mano:
+          <a id="enlace" target="_blank" rel="noopener">descarga el mapa del centro</a>, guárdalo y elígelo
+          aquí.
+        </p>
+        <input type="file" id="archivo" accept=".osm,.xml,.json,text/xml" /><br /><button id="reintentar">
+          Reintentar descarga
+        </button>
+      </div>
+    </div>
+    <div id="botonera">
+      <div id="palanca"><div id="perilla"></div></div>
+      <div id="botones">
+        <button id="correr">Correr</button>
+        <button id="disparo">Disparar</button>
+      </div>
+    </div>
+    <script src="js/sonido.js?v=16"></script>
+    <script src="js/juego.js?v=16"></script>
+  </body>
+</html>

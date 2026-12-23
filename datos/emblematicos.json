@@ -1,0 +1,62 @@
+[
+  {
+    "nombre": "Catedral",
+    "osm": "Catedral de Nuestra Señora del Rosario",
+    "lat": 24.808711,
+    "lon": -107.394109
+  },
+  {
+    "nombre": "Ayuntamiento",
+    "osm": "Ayuntamiento de Culiacán",
+    "lat": 24.807015,
+    "lon": -107.393839
+  },
+  {
+    "nombre": "Mercado Garmendia",
+    "osm": "Mercado Garmendia",
+    "lat": 24.808309,
+    "lon": -107.396322
+  },
+  {
+    "nombre": "Santuario",
+    "osm": "Santuario del Sagrado Corazón de Jesús",
+    "lat": 24.808201,
+    "lon": -107.400579
+  },
+  {
+    "nombre": "Iglesia del Carmen",
+    "osm": "Iglesia del Carmen",
+    "lat": 24.804168,
+    "lon": -107.392072
+  },
+  {
+    "nombre": "Museo de Arte (MASIN)",
+    "osm": "El Museo de Arte de Sinaloa (MASIN)",
+    "lat": 24.810751,
+    "lon": -107.394194
+  },
+  {
+    "nombre": "La Lonja",
+    "osm": "Edificio La Lonja",
+    "lat": 24.809832,
+    "lon": -107.394245
+  },
+  {
+    "nombre": "Archivo Histórico",
+    "osm": "Archivo Historico de Culiacán",
+    "lat": 24.809845,
+    "lon": -107.397714
+  },
+  {
+    "nombre": "Quiosco",
+    "osm": "Quiosco del Centro de Culiacán",
+    "lat": 24.809408,
+    "lon": -107.394393
+  },
+  {
+    "nombre": "Plazuela Rosales",
+    "osm": "Plazuela Rosales",
+    "lat": 24.809443,
+    "lon": -107.401689
+  }
+]

@@ -1,0 +1,1579 @@
+const LAT = 24.8069,
+  LON = -107.394,
+  D = 0.0045,
+  BB = [LAT - D, LON - D, LAT + D, LON + D];
+const $ = (id) => document.getElementById(id),
+  cv = $("c"),
+  g = cv.getContext("2d"),
+  mi = $("mini").getContext("2d");
+const KX = 111320 * Math.cos((LAT * Math.PI) / 180),
+  KY = 110540,
+  xy = (la, lo) => [(lo - LON) * KX, -(la - LAT) * KY];
+let calles = [],
+  casas = [],
+  verdes = [],
+  aguas = [],
+  lugares = [],
+  yo = { x: 0, y: 0 },
+  W,
+  H,
+  listo = false,
+  teclas = {},
+  dedo = null,
+  halladas = new Set(),
+  msgT;
+try {
+  halladas = new Set(JSON.parse(localStorage.getItem("culiacan") || "[]"));
+} catch (e) {}
+let tactil = false;
+function resize() {
+  const r = devicePixelRatio || 1;
+  // Solo en pantallas táctiles el juego termina arriba de la botonera
+  tactil = matchMedia("(pointer: coarse)").matches;
+  const botonera = tactil ? (innerHeight <= 500 ? 120 : 170) : 0;
+  document.body.classList.toggle("tactil", tactil);
+  document.body.style.setProperty("--botonera", botonera + "px");
+  W = innerWidth;
+  H = innerHeight - botonera;
+  cv.width = W * r;
+  cv.height = H * r;
+  cv.style.width = W + "px";
+  cv.style.height = H + "px";
+  g.setTransform(r, 0, 0, r, 0, 0);
+}
+addEventListener("resize", resize);
+resize();
+
+function leer(texto) {
+  if (texto.trim()[0] === "{")
+    return JSON.parse(texto).elements.map((e) => ({
+      t: e.type,
+      tags: e.tags || {},
+      pts:
+        e.type === "way" && e.geometry
+          ? e.geometry.map((p) => xy(p.lat, p.lon))
+          : e.type === "node"
+            ? [xy(e.lat, e.lon)]
+            : [],
+    }));
+  const doc = new DOMParser().parseFromString(texto, "text/xml"),
+    nodos = {},
+    out = [];
+  const tags = (el) =>
+    Object.fromEntries(
+      [...el.getElementsByTagName("tag")].map((t) => [t.getAttribute("k"), t.getAttribute("v")]),
+    );
+  for (const n of doc.getElementsByTagName("node")) {
+    const p = xy(+n.getAttribute("lat"), +n.getAttribute("lon"));
+    nodos[n.getAttribute("id")] = p;
+    const t = tags(n);
+    if (t.name) out.push({ t: "node", tags: t, pts: [p] });
+  }
+  for (const w of doc.getElementsByTagName("way"))
+    out.push({
+      t: "way",
+      tags: tags(w),
+      pts: [...w.getElementsByTagName("nd")].map((n) => nodos[n.getAttribute("ref")]).filter(Boolean),
+    });
+  return out;
+}
+const caja = (p) => {
+  const x = p.map((q) => q[0]),
+    y = p.map((q) => q[1]);
+  return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)];
+};
+function armar(els) {
+  calles = [];
+  casas = [];
+  verdes = [];
+  aguas = [];
+  lugares = [];
+  const vistos = new Set();
+  for (const e of els) {
+    const t = e.tags,
+      p = e.pts;
+    if (!p.length) continue;
+    const o = { p, b: caja(p), n: t.name };
+    if (e.t === "way") {
+      if (t.highway)
+        calles.push({
+          ...o,
+          a: /primary|secondary|trunk/.test(t.highway)
+            ? 13
+            : /footway|path|steps|cycleway|pedestrian/.test(t.highway)
+              ? 4
+              : 8,
+          peaton: /footway|path|pedestrian/.test(t.highway),
+        });
+      else if (t.building) casas.push(o);
+      else if (t.leisure || t.landuse === "grass") verdes.push(o);
+      else if (t.waterway || t.natural === "water")
+        aguas.push({ ...o, area: t.natural === "water" || t.waterway === "riverbank" });
+    }
+    if (
+      t.name &&
+      !t.highway &&
+      !t.waterway &&
+      !t.boundary &&
+      !t.place &&
+      (t.amenity || t.shop || t.tourism || t.historic || t.leisure || t.building || t.office) &&
+      !vistos.has(t.name)
+    ) {
+      vistos.add(t.name);
+      lugares.push({
+        n: t.name,
+        x: p.reduce((s, q) => s + q[0], 0) / p.length,
+        y: p.reduce((s, q) => s + q[1], 0) / p.length,
+      });
+    }
+  }
+  for (const c of calles) if (!c.peaton) c.a *= ANCHO_CALLES;
+  if (!calles.length) throw Error("el archivo no contiene calles");
+  let mejor = 1e9;
+  for (const c of calles)
+    for (const [x, y] of c.p) {
+      const d = x * x + y * y;
+      if (d < mejor) {
+        mejor = d;
+        yo = { x, y };
+      }
+    }
+  preparar();
+  {
+    const s = red.reduce((a, b) => (Math.hypot(a.x, a.y) <= Math.hypot(b.x, b.y) ? a : b));
+    yo = { x: s.x, y: s.y };
+  }
+  listo = true;
+  $("carga").style.display = "none";
+  $("inicio").style.display = "grid";
+  contar();
+}
+function contar() {
+  const n = lugares.filter((l) => halladas.has(l.n)).length;
+  $("cont").textContent = `Lugares descubiertos: ${n} de ${lugares.length}`;
+}
+function dentro(x, y, c) {
+  const b = c.b;
+  if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) return false;
+  let s = false;
+  const p = c.p;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++)
+    if (
+      p[i][1] > y !== p[j][1] > y &&
+      x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]
+    )
+      s = !s;
+  return s;
+}
+function enCalle(x, y) {
+  let r = null,
+    m = 1e9;
+  for (const c of calles) {
+    const b = c.b;
+    if (x < b[0] - 12 || x > b[2] + 12 || y < b[1] - 12 || y > b[3] + 12) continue;
+    for (let i = 1; i < c.p.length; i++) {
+      const [ax, ay] = c.p[i - 1],
+        [bx, by] = c.p[i],
+        dx = bx - ax,
+        dy = by - ay,
+        t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))),
+        d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+      if (d < m) {
+        m = d;
+        r = c;
+      }
+    }
+  }
+  return m < 12 ? r : null;
+}
+// Las calles siempre se pueden cruzar, aunque un edificio las cubra
+function libre(x, y) {
+  const c = enCalle(x, y);
+  if (c && cerca(x, y, c) < c.a / 2) return true;
+  return !casas.some((h) => dentro(x, y, h));
+}
+function cerca(x, y, c) {
+  let m = 1e9;
+  for (let i = 1; i < c.p.length; i++) {
+    const [ax, ay] = c.p[i - 1],
+      [bx, by] = c.p[i],
+      dx = bx - ax,
+      dy = by - ay,
+      t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    m = Math.min(m, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return m;
+}
+
+// Zoom y tamaño de personajes según la pantalla: en celular se aleja un poco la cámara
+let E, TAM;
+function ajustarZoom() {
+  E = Math.max(3.1, Math.min(5, Math.min(innerWidth, innerHeight) / 120));
+  TAM = Math.max(0.7, E * 0.22);
+}
+addEventListener("resize", ajustarZoom);
+ajustarZoom();
+let arboles = [],
+  zombis = [],
+  balas = [],
+  raton = null,
+  cursor = null,
+  vida = 100,
+  recarga = 0,
+  herido = 0,
+  jugando = false,
+  puntos = 0,
+  andar = 0,
+  mira = 0,
+  proximoGrunido = 0,
+  record = 0,
+  reloj = 0;
+try {
+  record = +localStorage.getItem("culiacan_record_zombis") || 0;
+} catch (e) {}
+const azar = (a) => a[(Math.random() * a.length) | 0];
+function aviso(t) {
+  $("msg").textContent = t;
+  $("msg").style.display = "block";
+  clearTimeout(msgT);
+  msgT = setTimeout(() => ($("msg").style.display = "none"), 2500);
+}
+function puntosCalle() {
+  const r = [];
+  for (const c of calles)
+    for (let i = 1; i < c.p.length; i++) {
+      const [a, b] = [c.p[i - 1], c.p[i]],
+        n = Math.max(1, (Math.hypot(b[0] - a[0], b[1] - a[1]) / 25) | 0);
+      for (let k = 0; k < n; k++)
+        r.push({
+          x: a[0] + ((b[0] - a[0]) * k) / n,
+          y: a[1] + ((b[1] - a[1]) * k) / n,
+          a: c.a,
+          dx: b[0] - a[0],
+          dy: b[1] - a[1],
+        });
+    }
+  return r;
+}
+let red = [];
+// Sube o baja este número para cambiar el ancho de las calles
+const ANCHO_CALLES = 2.4;
+// Recorre hacia afuera las esquinas de los edificios que invaden una calle
+function despejarCalles() {
+  const area = (p) =>
+    Math.abs(p.reduce((s, [x, y], i) => s + x * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * y, 0)) / 2;
+  const largo = (p) =>
+    p.reduce((s, [x, y], i) => s + Math.hypot(p[(i + 1) % p.length][0] - x, p[(i + 1) % p.length][1] - y), 0);
+  for (const h of casas) {
+    const antes = area(h.p);
+    h.p = h.p.map(([x, y]) => {
+      for (const c of calles) {
+        const m = c.a / 2 + 1,
+          b = c.b;
+        if (c.peaton || x < b[0] - m || x > b[2] + m || y < b[1] - m || y > b[3] + m) continue;
+        for (let i = 1; i < c.p.length; i++) {
+          const [ax, ay] = c.p[i - 1],
+            [bx, by] = c.p[i],
+            dx = bx - ax,
+            dy = by - ay,
+            t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))),
+            qx = ax + t * dx,
+            qy = ay + t * dy,
+            d = Math.hypot(x - qx, y - qy);
+          if (d > 0 && d < m) {
+            x = qx + ((x - qx) / d) * m;
+            y = qy + ((y - qy) / d) * m;
+          }
+        }
+      }
+      return [x, y];
+    });
+    h.b = caja(h.p);
+    delete h.em;
+    // Los edificios que quedan aplastados o estirados al ensanchar la calle se quitan
+    const despues = area(h.p);
+    h.roto =
+      Math.abs(despues - antes) > 0.5 &&
+      (despues < antes * 0.45 || despues > antes * 1.4 || (despues < antes * 0.8 && (2 * despues) / largo(h.p) < 2));
+  }
+  casas = casas.filter((h) => !h.roto);
+}
+function nombresDeCalles() {
+  const puestos = [];
+  g.font = "700 14px system-ui";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillStyle = "#fff";
+  for (const c of calles) {
+    if (!c.n || c.peaton || !ve(c.b)) continue;
+    for (let i = 1; i < c.p.length; i++) {
+      const [x1, y1] = px(...c.p[i - 1]),
+        [x2, y2] = px(...c.p[i]),
+        x = (x1 + x2) / 2,
+        y = (y1 + y2) / 2;
+      if (Math.hypot(x2 - x1, y2 - y1) < g.measureText(c.n).width * 0.8) continue;
+      if (puestos.some((p) => p.n === c.n && Math.hypot(p.x - x, p.y - y) < 450)) continue;
+      puestos.push({ n: c.n, x, y });
+      let a = Math.atan2(y2 - y1, x2 - x1);
+      if (Math.abs(a) > Math.PI / 2) a += Math.PI;
+      g.save();
+      g.translate(x, y);
+      g.rotate(a);
+      g.fillText(c.n, 0, -12);
+      g.restore();
+    }
+  }
+  g.textBaseline = "alphabetic";
+}
+function preparar() {
+  despejarCalles();
+  red = puntosCalle();
+  arboles = [];
+  for (const p of red)
+    if (Math.random() < 0.3) {
+      const l = Math.hypot(p.dx, p.dy) || 1,
+        l2 = Math.random() < 0.5 ? 1 : -1,
+        x = p.x - (p.dy / l) * (p.a / 2 + 2) * l2,
+        y = p.y + (p.dx / l) * (p.a / 2 + 2) * l2;
+      if (!casas.some((h) => dentro(x, y, h)) && !enAsfalto(x, y)) arboles.push([x, y, 1.5 + Math.random()]);
+    }
+  for (const v of verdes)
+    for (let i = 0; i < 60; i++) {
+      const x = v.b[0] + Math.random() * (v.b[2] - v.b[0]),
+        y = v.b[1] + Math.random() * (v.b[3] - v.b[1]);
+      if (dentro(x, y, v)) arboles.push([x, y, 2 + Math.random() * 1.5]);
+    }
+}
+function enAsfalto(x, y) {
+  const c = enCalle(x, y);
+  return c && cerca(x, y, c) < c.a / 2 + 0.5;
+}
+// Ponlo en false para pasear sin zombis
+const CON_ZOMBIS = true;
+// Objetivo: liberar los lugares emblemáticos. Todos los zombis aparecen al empezar y no salen más
+const ZOMBIS_POR_LUGAR = 12, // 4 brincadores, 2 escupidores y 6 verdes
+  VIDA_VERDE = 3, // tiros que aguanta cada tipo
+  VIDA_BRINCADOR = 4, // el más resistente
+  VIDA_ESCUPIDOR = 3,
+  ALCANCE_BALA = 60, // metros que llega tu disparo; la línea de mira no cambia
+  VELOCIDAD_BALA = 70,
+  VELOCIDAD_CORRER = 28, // la tuya; caminas a 14
+  VELOCIDAD_BRINCADOR = VELOCIDAD_CORRER, // te alcanza aunque corras si te detienes o chocas
+  VELOCIDAD_SALTO = 30,
+  DISTANCIA_ALERTA = 55, // metros a los que un zombi te descubre
+  DISTANCIA_AVISO = 20, // al herir a uno, despiertan los que estén así de cerca de él
+  ALCANCE_ACIDO = 45, // metros desde los que escupe
+  VELOCIDAD_ACIDO = 24, // tú caminas a 14: alcanzas a hacerte a un lado
+  DANO_ACIDO = 12,
+  ESPERA_SALTO = 0.4, // segundos agazapado antes de saltar: tu tiempo para esquivarlo
+  RADIO_SEGURO = 45, // tamaño del círculo de cada lugar
+  BOTIQUINES_SUELTOS = 10, // además de uno cerca de cada lugar
+  CURA_BOTIQUIN = 40;
+let zonas = [];
+const liberadas = () => zonas.filter((l) => l.libre).length;
+function sembrarZombis() {
+  zonas = [];
+  if (!CON_ZOMBIS) return;
+  // Si no se pudo cargar emblematicos.json, hay un solo lugar: donde empiezas
+  const lugares = emblemas.length ? emblemas : [{ nombre: "el centro", x: yo.x, y: yo.y }];
+  zonas = lugares.map((e) => ({ nombre: e.nombre, x: e.x, y: e.y, libre: false }));
+  for (const zona of zonas) {
+    // Las calles más cercanas al lugar, revueltas; nunca junto al personaje
+    const calles = red
+      .filter((p) => Math.hypot(p.x - yo.x, p.y - yo.y) > DISTANCIA_ALERTA + 15) // que no te vean al empezar
+      .map((p) => ({ p, d: Math.hypot(p.x - zona.x, p.y - zona.y) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 60)
+      .sort(() => Math.random() - 0.5);
+    for (let i = 0; i < ZOMBIS_POR_LUGAR && calles.length; i++) {
+      const libre = calles.findIndex((c) => zombis.every((z) => Math.hypot(c.p.x - z.x, c.p.y - z.y) > 9)),
+        { p } = calles.splice(Math.max(0, libre), 1)[0],
+        a = Math.random() * Math.PI * 2,
+        z = { x: p.x, y: p.y, v: 9 + Math.random() * 3, vida: VIDA_VERDE, a, alerta: false, zona };
+      // Los brincadores son los más rápidos y los que más aguantan
+      if (i % 3 === 0) Object.assign(z, { tipo: "brincador", vida: VIDA_BRINCADOR, estado: "corre", crono: 0 });
+      else if (i % 6 === 1) Object.assign(z, { tipo: "escupidor", v: 8, vida: VIDA_ESCUPIDOR, estado: "anda", crono: 1 });
+      zombis.push(z);
+    }
+  }
+  aviso("Libera los " + zonas.length + " lugares del centro. ¡Sigue la flecha!");
+}
+// Botiquines en las calles: la única forma de recuperar vida
+let botiquines = [];
+function sembrarBotiquines() {
+  botiquines = [];
+  const pon = (puntos) => {
+    // Separados entre sí, y no donde empiezas
+    const p = azar(
+      puntos.filter(
+        (p) =>
+          libre(p.x, p.y) &&
+          Math.hypot(p.x - yo.x, p.y - yo.y) > 30 &&
+          botiquines.every((b) => Math.hypot(b.x - p.x, b.y - p.y) > 40),
+      ),
+    );
+    if (p) botiquines.push({ x: p.x, y: p.y });
+  };
+  for (const l of zonas) pon(red.filter((p) => Math.hypot(p.x - l.x, p.y - l.y) < 70));
+  for (let i = 0; i < BOTIQUINES_SUELTOS; i++) pon(red);
+}
+function recogerBotiquines() {
+  if (vida >= 100) return; // con la vida llena se quedan para después
+  const b = botiquines.find((b) => Math.hypot(b.x - yo.x, b.y - yo.y) < 4);
+  if (!b) return;
+  botiquines.splice(botiquines.indexOf(b), 1);
+  const antes = vida;
+  vida = Math.min(100, vida + CURA_BOTIQUIN);
+  son("cura");
+  aviso("Botiquín: +" + Math.round(vida - antes) + " de vida");
+}
+function dibujaBotiquines() {
+  for (const b of botiquines) {
+    const [x, y] = px(b.x, b.y);
+    if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
+    const k = TAM * 1.1;
+    disco(x, y, (17 + Math.sin(reloj * 4) * 3) * k, "#ffffff40");
+    g.save();
+    g.translate(x, y);
+    g.scale(k, k);
+    g.fillStyle = "#0005";
+    g.fillRect(-9, -5, 22, 17);
+    g.fillStyle = "#14213d";
+    g.fillRect(-5, -11, 10, 5); // asa
+    g.fillRect(-12, -9, 24, 18);
+    g.fillStyle = "#fff";
+    g.fillRect(-10, -7, 20, 14);
+    g.fillStyle = "#1fa34a";
+    g.fillRect(-2, -5.5, 4, 11);
+    g.fillRect(-5.5, -2, 11, 4);
+    g.restore();
+  }
+}
+// Un lugar queda libre cuando caen todos sus zombis
+function revisarZonas() {
+  for (const l of zonas) {
+    if (!l.libre && !zombis.some((z) => z.zona === l)) {
+      l.libre = true;
+      if (liberadas() < zonas.length) son("libre"); // con el último suena la victoria
+      aviso("¡Liberaste " + l.nombre + "! (" + liberadas() + " de " + zonas.length + ")");
+    }
+  }
+}
+// Círculo en el suelo: rojo si falta liberar, verde si ya es seguro
+function dibujaZonas() {
+  g.setLineDash([10, 8]);
+  for (const l of zonas) {
+    const [x, y] = px(l.x, l.y);
+    g.beginPath();
+    g.arc(x, y, RADIO_SEGURO * E, 0, 7);
+    g.fillStyle = l.libre ? "#52d16022" : "#ff3b3b14";
+    g.fill();
+    g.strokeStyle = l.libre ? "#52d160" : "#ff5a5a";
+    g.lineWidth = 3;
+    g.stroke();
+  }
+  g.setLineDash([]);
+}
+// Marcador de avance y flecha hacia el lugar pendiente más cercano
+function dibujaObjetivo() {
+  if (!jugando) return;
+  const lejos = (o) => Math.hypot(o.x - yo.x, o.y - yo.y),
+    cercano = (l) => l.sort((a, b) => lejos(a) - lejos(b))[0],
+    lugar = cercano(zonas.filter((l) => !l.libre));
+  if (!lugar) return;
+  const suyos = zombis.filter((z) => z.zona === lugar),
+    meta = lejos(lugar) < 90 ? cercano([...suyos]) : lugar;
+  g.font = "700 13px system-ui";
+  g.textAlign = "left";
+  g.textBaseline = "middle";
+  const lineas = [`Liberados ${liberadas()} de ${zonas.length}`, `${lugar.nombre}: quedan ${suyos.length}`],
+    ancho = Math.max(...lineas.map((t) => g.measureText(t).width)) + 20;
+  g.fillStyle = "#14213dd9";
+  g.fillRect(8, 8, ancho, 44);
+  g.fillStyle = "#fca311";
+  g.fillText(lineas[0], 18, 21);
+  g.fillStyle = "#fff";
+  g.fillText(lineas[1], 18, 39);
+  if (!meta) return;
+  const [x, y] = px(meta.x, meta.y);
+  if (x > 30 && x < W - 30 && y > 30 && y < H - 30) return; // ya se ve en pantalla
+  const a = Math.atan2(y - H / 2, x - W / 2),
+    r = Math.min(W, H) * 0.34;
+  g.save();
+  g.translate(W / 2 + Math.cos(a) * r, H / 2 + Math.sin(a) * r);
+  g.rotate(a);
+  g.beginPath();
+  g.moveTo(16, 0);
+  g.lineTo(-10, -12);
+  g.lineTo(-4, 0);
+  g.lineTo(-10, 12);
+  g.closePath();
+  g.fillStyle = "#ffee32";
+  g.fill();
+  g.strokeStyle = "#14213d";
+  g.lineWidth = 3;
+  g.stroke();
+  g.restore();
+}
+// Corre en zigzag, se agazapa un momento (ahí puedes esquivarlo) y salta en línea recta
+function moverBrincador(z, d, dt) {
+  z.crono += dt;
+  if (z.estado === "corre") {
+    // Solo zigzaguea y salta si te tiene a la vista; si no, corre directo como los verdes
+    const veo = aLaVista(z);
+    avanzar(z, z.a + (veo ? Math.sin(z.crono * 7) * 0.8 : 0), VELOCIDAD_BRINCADOR, dt);
+    if (veo && d < 18 && z.crono > 0.45) {
+      Object.assign(z, { estado: "agazapado", crono: 0 });
+      son("chillido", z.x - yo.x, z.y - yo.y);
+    }
+  } else if (z.estado === "agazapado") {
+    if (z.crono > ESPERA_SALTO) {
+      Object.assign(z, { estado: "salta", crono: 0, rumbo: z.a });
+      son("salto", z.x - yo.x, z.y - yo.y);
+    }
+  } else {
+    z.a = z.rumbo;
+    avanzar(z, z.rumbo, VELOCIDAD_SALTO, dt);
+    if (z.crono > 0.55) Object.assign(z, { estado: "corre", crono: 0 });
+  }
+}
+// Se acerca hasta tenerte a tiro, junta ácido un momento (ahí avisa) y lo escupe hacia donde estás
+let acidos = [];
+function moverEscupidor(z, d, dt) {
+  z.crono += dt;
+  if (z.estado === "anda") {
+    const aTiro = d < ALCANCE_ACIDO && aLaVista(z);
+    if (aTiro && z.crono > 1.6) {
+      Object.assign(z, { estado: "carga", crono: 0 });
+      son("gargajea", z.x - yo.x, z.y - yo.y);
+    } else if (!aTiro || d > ALCANCE_ACIDO * 0.6) avanzar(z, z.a, z.v + liberadas() * 0.3, dt);
+  } else if (z.estado === "carga") {
+    if (z.crono > 0.5) {
+      Object.assign(z, { estado: "escupe", crono: 0 });
+      const dx = Math.cos(z.a),
+        dy = Math.sin(z.a);
+      acidos.push({ x: z.x + dx * 2, y: z.y + dy * 2, dx, dy, t: (ALCANCE_ACIDO * 1.3) / VELOCIDAD_ACIDO });
+      son("escupe", z.x - yo.x, z.y - yo.y);
+    }
+  } else if (z.crono > 0.35) Object.assign(z, { estado: "anda", crono: 0 });
+}
+function moverAcidos(dt) {
+  for (const a of acidos) {
+    a.x += a.dx * VELOCIDAD_ACIDO * dt;
+    a.y += a.dy * VELOCIDAD_ACIDO * dt;
+    a.t -= dt;
+    if (Math.hypot(a.x - yo.x, a.y - yo.y) < 1.9) {
+      lastimar(DANO_ACIDO);
+      a.t = 0;
+    } else if (!libre(a.x, a.y)) a.t = 0; // los edificios te cubren
+    if (a.t <= 0) chispas.push({ x: a.x, y: a.y, t: reloj });
+  }
+  acidos = acidos.filter((a) => a.t > 0);
+}
+// Después de cada golpe hay un respiro en el que nada te hace daño
+function lastimar(cuanto) {
+  if (herido > 0) return;
+  herido = 0.8;
+  vida -= cuanto;
+  son("dano");
+}
+// ¿Hay línea libre de edificios entre el zombi y tú?
+function aLaVista(z) {
+  const d = Math.hypot(yo.x - z.x, yo.y - z.y);
+  for (let m = 1.5; m < d; m += 1.5)
+    if (!libre(z.x + ((yo.x - z.x) * m) / d, z.y + ((yo.y - z.y) * m) / d)) return false;
+  return true;
+}
+function avanzar(z, angulo, v, dt) {
+  const nx = z.x + Math.cos(angulo) * v * dt,
+    ny = z.y + Math.sin(angulo) * v * dt;
+  if (libre(nx, z.y)) z.x = nx;
+  if (libre(z.x, ny)) z.y = ny;
+}
+function disparar(angulo) {
+  if (!jugando || recarga > 0) return;
+  mira = angulo;
+  recarga = 0.22;
+  balas.push({ x: yo.x, y: yo.y, dx: Math.cos(angulo), dy: Math.sin(angulo), t: ALCANCE_BALA / VELOCIDAD_BALA });
+  son("disparo");
+}
+// Ayuda para el celular: corrige el tiro si hay un zombi casi en la mira. Con 0 se apaga
+const AYUDA_GRADOS = 25,
+  AYUDA_METROS = 50; // alcanza a los escupidores
+function conAyuda(angulo) {
+  let mejor = (AYUDA_GRADOS * Math.PI) / 180,
+    res = angulo;
+  for (const z of zombis) {
+    if (Math.hypot(z.x - yo.x, z.y - yo.y) > AYUDA_METROS) continue;
+    const a = Math.atan2(z.y - yo.y, z.x - yo.x),
+      dif = Math.abs(Math.atan2(Math.sin(a - angulo), Math.cos(a - angulo)));
+    if (dif < mejor) {
+      mejor = dif;
+      res = a;
+    }
+  }
+  return res;
+}
+function empezar() {
+  son.iniciar();
+  jugando = true;
+  puntos = 0;
+  proximoGrunido = reloj + 0.5;
+  vida = 100;
+  zombis = [];
+  balas = [];
+  acidos = [];
+  dedo = raton = null;
+  $("inicio").style.display = "none";
+  $("pausar").hidden = false;
+  sembrarZombis();
+  sembrarBotiquines();
+}
+let pausado = false,
+  pausadoDesde = 0;
+function pausar(si) {
+  if (!jugando || si === pausado) return;
+  pausado = si;
+  pausadoDesde = performance.now();
+  // Suelta todo para que al volver no siga caminando ni disparando
+  teclas = {};
+  dedo = raton = null;
+  boton = corriendo = false;
+  soltarPalanca();
+  $("pausa").hidden = !si;
+  $("pausar").textContent = si ? "▶" : "⏸";
+  $("pausar").setAttribute("aria-label", si ? "Continuar" : "Pausa");
+  son.pausa(si);
+}
+function termina(gano) {
+  jugando = false;
+  $("pausar").hidden = true;
+  son(gano ? "victoria" : "derrota");
+  son.fondo(0, true);
+  dedo = raton = null;
+  if (puntos > record) {
+    record = puntos;
+    try {
+      localStorage.setItem("culiacan_record_zombis", record);
+    } catch (e) {}
+  }
+  $("inicio").querySelector("p").innerHTML =
+    `<b>${gano ? "¡Liberaste el centro de Culiacán!" : "Los zombis te alcanzaron."}</b><br>Lugares liberados: ${liberadas()} de ${zonas.length}<br>Puntos: ${puntos} · Récord: ${record}`;
+  $("jugar").textContent = "Otra vez";
+  $("inicio").style.display = "grid";
+}
+function mover(dt) {
+  reloj += dt;
+  if (!jugando) return;
+  recarga -= dt;
+  herido -= dt;
+  // Espacio, clic o botón rojo: disparan hacia donde mira el personaje
+  if (boton || raton || teclas[" "]) disparar(conAyuda(mira));
+  for (const b of balas) {
+    // En pasos cortos para que la bala no atraviese a nadie
+    for (let i = 0; i < 3 && b.t > 0; i++) {
+      b.x += (b.dx * VELOCIDAD_BALA * dt) / 3;
+      b.y += (b.dy * VELOCIDAD_BALA * dt) / 3;
+      const z = zombis.find((z) => z.vida > 0 && Math.hypot(z.x - b.x, z.y - b.y) < 2.2);
+      if (z) {
+        b.t = 0;
+        for (const o of zombis) if (Math.hypot(o.x - z.x, o.y - z.y) < DISTANCIA_AVISO) o.alerta = true;
+        if (--z.vida <= 0) {
+          puntos += 10;
+          son("muere", z.x - yo.x, z.y - yo.y);
+          chispas.push({ x: z.x, y: z.y, t: reloj });
+        } else son("golpe", z.x - yo.x, z.y - yo.y);
+      } else if (!libre(b.x, b.y)) b.t = 0;
+    }
+    b.t -= dt;
+  }
+  balas = balas.filter((b) => b.t > 0);
+  zombis = zombis.filter((z) => z.vida > 0);
+  for (const z of zombis) {
+    const dx = yo.x - z.x,
+      dy = yo.y - z.y,
+      d = Math.hypot(dx, dy) || 1;
+    // Se quedan en su lugar hasta que te acercas o les disparas
+    z.alerta ||= d < DISTANCIA_ALERTA + (z.tipo ? 10 : 0); // brincadores y escupidores huelen de más lejos
+    if (!z.alerta) continue;
+    z.a = Math.atan2(dy, dx);
+    if (d < 2.6) {
+      lastimar(15);
+      continue;
+    }
+    if (z.tipo === "brincador") moverBrincador(z, d, dt);
+    else if (z.tipo === "escupidor") moverEscupidor(z, d, dt);
+    else avanzar(z, z.a, z.v + liberadas() * 0.3, dt); // más rápidos con cada lugar liberado
+  }
+  moverAcidos(dt);
+  if (vida > 0) recogerBotiquines();
+  // La tensión sube con los zombis que te persiguen: tres encima ya es el máximo
+  let peligro = 0;
+  for (const z of zombis) if (z.alerta) peligro += Math.max(0, 1 - Math.hypot(z.x - yo.x, z.y - yo.y) / 60);
+  son.fondo(Math.min(1, peligro / 3));
+  // Gimen los zombis cercanos, aunque no te hayan visto; más fuerte mientras más cerca
+  if (reloj > proximoGrunido && zombis.length) {
+    const lejos = (z) => Math.hypot(z.x - yo.x, z.y - yo.y),
+      z = zombis.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+    if (lejos(z) < 90) son("grunido", z.x - yo.x, z.y - yo.y);
+    proximoGrunido = reloj + 0.8 + Math.random() * 1.2;
+  }
+  if (vida <= 0) termina();
+  else {
+    revisarZonas();
+    if (zonas.length && zonas.every((l) => l.libre)) termina(true);
+  }
+}
+const px = (x, y) => [(x - yo.x) * E + W / 2, (y - yo.y) * E + H / 2];
+function poli(p, f) {
+  g.beginPath();
+  p.forEach((q, i) => g[i ? "lineTo" : "moveTo"](q[0], q[1]));
+  g.closePath();
+  g.fillStyle = f;
+  g.fill();
+}
+function disco(x, y, r, f) {
+  g.beginPath();
+  g.arc(x, y, r, 0, 7);
+  g.fillStyle = f;
+  g.fill();
+}
+
+function traza(p) {
+  g.beginPath();
+  p.forEach(([x, y], i) => g[i ? "lineTo" : "moveTo"]((x - yo.x) * E + W / 2, (y - yo.y) * E + H / 2));
+}
+const ve = (b) =>
+  b[2] > yo.x - W / E / 2 - 20 &&
+  b[0] < yo.x + W / E / 2 + 20 &&
+  b[3] > yo.y - H / E / 2 - 20 &&
+  b[1] < yo.y + H / E / 2 + 20;
+// ---- Detalles gráficos ----
+let chispas = [];
+function ventana(a, b, ta, tb, t1, t2) {
+  // t recorre la pared a lo largo; u va del suelo (0) a la azotea (1)
+  const punto = (t, u) =>
+    [0, 1].map((i) => (a[i] + (b[i] - a[i]) * t) * (1 - u) + (ta[i] + (tb[i] - ta[i]) * t) * u);
+  poli([punto(t1, 0.25), punto(t2, 0.25), punto(t2, 0.7), punto(t1, 0.7)], "#1b2a4a8c");
+}
+// Sombra de todos los edificios en un solo trazo, para no oscurecer doble
+function sombras(lista) {
+  g.beginPath();
+  for (const { h } of lista) {
+    h.p.forEach((q, i) => {
+      const [x, y] = px(...q);
+      g[i ? "lineTo" : "moveTo"](x + 12, y + 10);
+    });
+    g.closePath();
+  }
+  g.fillStyle = "#1b1f3a3d";
+  g.fill();
+}
+// Pretil interior y, en algunas azoteas, un tinaco o un aire acondicionado
+function azotea(techo, n, tono) {
+  const cx = techo.reduce((t, p) => t + p[0], 0) / techo.length,
+    cy = techo.reduce((t, p) => t + p[1], 0) / techo.length,
+    ancho = Math.max(...techo.map((p) => p[0])) - Math.min(...techo.map((p) => p[0])),
+    alto = Math.max(...techo.map((p) => p[1])) - Math.min(...techo.map((p) => p[1]));
+  if (ancho < 45 || alto < 45) return;
+  poli(
+    techo.map(([x, y]) => [cx + (x - cx) * 0.82, cy + (y - cy) * 0.82]),
+    tono(0.93),
+  );
+  if (n % 3 === 0) {
+    disco(cx + 4, cy + 4, 8, "#0004");
+    disco(cx, cy, 8, "#2b2d33");
+    disco(cx - 2, cy - 2, 3, "#5b5f6b");
+  } else if (n % 3 === 1) {
+    g.fillStyle = "#0004";
+    g.fillRect(cx - 6, cy - 3, 18, 13);
+    g.fillStyle = "#d7dbe0";
+    g.fillRect(cx - 9, cy - 7, 18, 13);
+    disco(cx, cy - 0.5, 4, "#8d99ae");
+  }
+}
+function arbol(x, y, r) {
+  disco(x + 7, y + 8, r, "#1b1f3a40");
+  disco(x, y, r, "#1f5c43");
+  disco(x - r * 0.25, y - r * 0.2, r * 0.7, "#2f855a");
+  disco(x + r * 0.3, y - r * 0.3, r * 0.45, "#48a868");
+  disco(x - r * 0.35, y - r * 0.4, r * 0.3, "#8fd18a");
+}
+// Fogonazo, partículas y luz de atardecer
+function efectos() {
+  if (jugando && recarga > 0.16) {
+    const x = W / 2 + Math.cos(mira) * 30 * TAM,
+      y = H / 2 + Math.sin(mira) * 30 * TAM;
+    disco(x, y, 7, "#ffb70388");
+    disco(x, y, 3, "#fff");
+  }
+  chispas = chispas.filter((c) => reloj - c.t < 0.5);
+  for (const c of chispas) {
+    const e = reloj - c.t,
+      [x, y] = px(c.x, c.y);
+    for (let i = 0; i < 8; i++) {
+      const a = i * 0.8 + c.x;
+      disco(x + Math.cos(a) * e * 70, y + Math.sin(a) * e * 70, 5 * (1 - e * 2), "#8ac926");
+    }
+  }
+  const luz = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+  luz.addColorStop(0, "#ff9e4400");
+  luz.addColorStop(1, "#1b1f3a4d");
+  g.fillStyle = luz;
+  g.fillRect(0, 0, W, H);
+}
+const ROPAS = ["#6d597a", "#8a5a44", "#457b6d", "#9d4348"];
+function linea(puntos, color, ancho) {
+  g.strokeStyle = color;
+  g.lineWidth = ancho;
+  g.beginPath();
+  puntos.forEach(([x, y], i) => g[i ? "lineTo" : "moveTo"](x, y));
+  g.stroke();
+}
+function dibujaBrincador(z, x, y) {
+  const salta = z.estado === "salta",
+    agazapado = z.estado === "agazapado",
+    paso = !z.alerta || agazapado ? 0 : salta ? 0 : Math.sin(reloj * 16) * 4,
+    piel = "#a9b89a",
+    luz = "#c3cfb4",
+    sombra = "#75846a",
+    borde = "#171c14";
+  // figura rellena con contorno grueso, como los verdes
+  const forma = (color, trazo) => {
+    g.beginPath();
+    trazo();
+    g.fillStyle = color;
+    g.fill();
+    g.strokeStyle = borde;
+    g.lineWidth = 1.6;
+    g.stroke();
+  };
+  disco(x + 4, y + (salta ? 16 : 6), 12 * TAM, "#0006");
+  g.save();
+  g.translate(x, y);
+  g.rotate(z.a);
+  g.scale(TAM * 1.05, TAM * 1.05);
+  if (agazapado) g.translate(Math.sin(reloj * 60), 0); // tiembla antes de saltar
+  g.scale(salta ? 1.3 : agazapado ? 0.85 : 1, salta ? 0.88 : agazapado ? 1.12 : 1);
+  g.lineCap = g.lineJoin = "round";
+  if (salta) for (const l of [-8, 0, 8]) linea([[-16, l], [-32, l]], "#e0c3fc99", 2.5);
+  // patas en cuatro: avanzan cruzadas, como un animal
+  for (const l of [-1, 1]) {
+    const d = paso * l;
+    for (const [hombro, codo, mano, grueso] of [
+      [[-7, l * 5], [-4 - d, l * 13], [salta ? -18 : -13 - d, l * 11], 5.5], // trasera
+      [[4, l * 7], [6 + d, l * 14], [salta ? 20 : 14 + d, l * 9], 5.5], // delantera
+    ]) {
+      linea([hombro, codo, mano], borde, grueso + 2.8);
+      linea([hombro, codo, mano], sombra, grueso);
+      linea([hombro, codo], piel, grueso - 1.5);
+      const dir = mano[0] > 0 ? 1 : -1;
+      for (const g2 of [-3.5, 0, 3.5]) {
+        linea([mano, [mano[0] + dir * 4.5, mano[1] + g2]], borde, 2.8);
+        linea([mano, [mano[0] + dir * 4, mano[1] + g2 * 0.95]], piel, 1.4);
+      }
+      forma(piel, () => g.arc(mano[0], mano[1], 3.2, 0, 7));
+    }
+  }
+  // cadera con pantalón roto y lomo ancho en los hombros
+  forma("#3d5170", () => g.ellipse(-8, 0, 6, 7, 0, 0, 7));
+  forma(piel, () => {
+    g.moveTo(-7, -5.5);
+    g.quadraticCurveTo(2, -12, 8, -7);
+    g.quadraticCurveTo(11, 0, 8, 7);
+    g.quadraticCurveTo(2, 12, -7, 5.5);
+    g.quadraticCurveTo(-4, 0, -7, -5.5);
+  });
+  disco(1, -5.5, 2.6, luz);
+  // camisa hecha jirones, con la columna y una herida a la vista
+  forma("#8c2f2b", () => {
+    [[-6, -6], [0, -10], [7, -8], [5, -3], [8, 1], [6, 8], [0, 10], [-6, 6], [-3, 2]].forEach(([a, b], i) => g[i ? "lineTo" : "moveTo"](a, b));
+    g.closePath();
+  });
+  disco(1, 4.5, 2.8, "#4d0d0d");
+  for (const a of [-3, 0, 3]) disco(a, -1, 1.3, "#ece5cf");
+  // cabeza calva, orejas normales, unos mechones
+  for (const l of [-1, 1]) forma(sombra, () => g.arc(11, l * 7.2, 2, 0, 7));
+  forma(piel, () => g.ellipse(12.5, 0, 7.6, 7, 0, 0, 7));
+  disco(9.5, 3.2, 2.6, "#7a1f1f");
+  disco(10, 3.4, 1.2, "#ece5cf");
+  for (const [a, b, d, e] of [[9, -4, 4.5, -6.5], [8, -1, 3.5, -1.5], [9.5, -5, 7, -8]]) linea([[a, b], [d, e]], "#2e2a22", 1);
+  // cuencas hundidas, ojos nublados y desiguales, mandíbula caída
+  forma("#2b0b0b", () => g.ellipse(19, 0.8, 2.2, 3.2, 0.25, 0, 7));
+  for (const a of [-1, 1.6]) disco(20, a, 0.7, "#d9cf9e");
+  for (const [l, r] of [[-1, 2.6], [1, 2]]) {
+    disco(15, l * 3.3, r, "#2a2f22");
+    disco(15.4, l * 3.3, r * 0.55, "#eef0dc");
+  }
+  g.restore();
+}
+// Zombi verde hecho con imagen. Ponlo en false para volver al dibujado con código
+const ZOMBI_IMAGEN = true;
+// Hoja de 4 x 4 cuadros de 240: filas abajo, arriba, izquierda, derecha; la última columna es el ataque
+const HOJA_VERDE = Object.assign(new Image(), { src: "img/zombi_verde2.png" });
+function dibujaVerde(z, x, y) {
+  if (!HOJA_VERDE.complete || !HOJA_VERDE.naturalWidth) return false;
+  const dx = Math.cos(z.a),
+    dy = Math.sin(z.a),
+    fila = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 3 : 2) : dy > 0 ? 0 : 1;
+  z.fase ??= Math.random() * 4;
+  let col = 0; // quieto hasta que te descubre
+  if (z.alerta)
+    col = Math.hypot(yo.x - z.x, yo.y - z.y) < 6 ? 3 : [0, 1, 0, 2][((reloj * 6 + z.fase) | 0) % 4];
+  const lado = 240 * 0.2 * TAM;
+  disco(x + 4, y + 6, 11 * TAM, "#0005");
+  g.drawImage(HOJA_VERDE, col * 240, fila * 240, 240, 240, x - lado / 2, y - lado / 2, lado, lado);
+  // La herida crece con cada tiro
+  if (z.vida < VIDA_VERDE) disco(x, y, (1 + 2 * (VIDA_VERDE - z.vida)) * TAM, "#c1121fcc");
+  return true;
+}
+// Zombi a gatas hecho con imagen. Ponlo en false para volver al dibujado con código
+const BRINCADOR_IMAGEN = true;
+// Misma cuadrícula que la hoja verde, con celdas de 256: abajo, arriba, izquierda, derecha; la 4ª columna es el salto
+const HOJA_PATAS = Object.assign(new Image(), { src: "img/zombi_patas.png" });
+function dibujaPatas(z, x, y) {
+  if (!HOJA_PATAS.complete || !HOJA_PATAS.naturalWidth) return false;
+  const dx = Math.cos(z.a),
+    dy = Math.sin(z.a),
+    fila = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 3 : 2) : dy > 0 ? 0 : 1,
+    salta = z.estado === "salta",
+    agazapado = z.estado === "agazapado";
+  z.fase ??= Math.random() * 4;
+  const col = salta ? 3 : !z.alerta || agazapado ? 1 : [0, 1, 2, 1][((reloj * 10 + z.fase) | 0) % 4],
+    lado = ((256 * TAM) / 2.9) * (agazapado ? 0.88 : 1),
+    temblor = agazapado ? Math.sin(reloj * 60) * TAM : 0; // tiembla antes de saltar
+  disco(x + 4, y + (salta ? 16 : 6), 12 * TAM, "#0006");
+  if (salta)
+    for (const l of [-8, 0, 8]) {
+      const px0 = -dy * l * TAM,
+        py0 = dx * l * TAM;
+      linea(
+        [
+          [x + px0 - dx * 22 * TAM, y + py0 - dy * 22 * TAM],
+          [x + px0 - dx * 36 * TAM, y + py0 - dy * 36 * TAM],
+        ],
+        "#e0c3fc99",
+        2.5 * TAM,
+      );
+    }
+  g.drawImage(HOJA_PATAS, col * 256, fila * 256, 256, 256, x - lado / 2 + temblor, y - lado / 2, lado, lado);
+  if (z.vida < VIDA_BRINCADOR) disco(x, y, (1 + 1.5 * (VIDA_BRINCADOR - z.vida)) * TAM, "#c1121fcc");
+  return true;
+}
+/* Zombi que escupe: 8 direcciones (una por fila, desde "hacia abajo" en sentido del reloj)
+   y 4 cuadros: quieto o juntando ácido, dos pasos y escupiendo */
+const HOJA_ESCUPIDOR = Object.assign(new Image(), { src: "img/zombi_escupidor.png" }),
+  // Centro del cuerpo en cada fila, para que no brinque al girar
+  CENTRO_ESCUPIDOR = [[108, 63], [115, 66], [118, 73], [118, 77], [108, 88], [98, 79], [98, 74], [98, 72]];
+function dibujaEscupidor(z, x, y) {
+  if (!HOJA_ESCUPIDOR.complete || !HOJA_ESCUPIDOR.naturalWidth) return false;
+  z.fase ??= Math.random() * 2;
+  const fila = (Math.round(z.a / (Math.PI / 4)) + 14) % 8,
+    col = !z.alerta || z.estado === "carga" ? 0 : z.estado === "escupe" ? 3 : 1 + (((reloj * 5 + z.fase) | 0) % 2),
+    [cx, cy] = CENTRO_ESCUPIDOR[fila],
+    k = 0.4 * TAM;
+  disco(x + 4, y + 6, 11 * TAM, "#0005");
+  // Brilla mientras junta el ácido: es la señal para moverte
+  if (z.estado === "carga") disco(x, y, (14 + z.crono * 20) * TAM, "#7bff3b55");
+  g.drawImage(HOJA_ESCUPIDOR, col * 216, fila * 152, 216, 152, x - cx * k, y - cy * k, 216 * k, 152 * k);
+  if (z.vida < VIDA_ESCUPIDOR) disco(x, y, (1 + 2 * (VIDA_ESCUPIDOR - z.vida)) * TAM, "#c1121fcc");
+  return true;
+}
+function dibujaAcidos() {
+  for (const a of acidos) {
+    const [x, y] = px(a.x, a.y);
+    for (let i = 3; i >= 0; i--)
+      disco(x - a.dx * i * 6 * TAM, y - a.dy * i * 6 * TAM, (6 - i * 1.2) * TAM, i ? "#7bff3b77" : "#52d130");
+    disco(x, y, 3 * TAM, "#e4ffd0");
+  }
+}
+function dibujaZombi(z, x, y) {
+  if (z.tipo === "escupidor" && dibujaEscupidor(z, x, y)) return;
+  if (z.tipo === "brincador") {
+    if (BRINCADOR_IMAGEN && dibujaPatas(z, x, y)) return;
+    return dibujaBrincador(z, x, y);
+  }
+  if (ZOMBI_IMAGEN && dibujaVerde(z, x, y)) return;
+  z.ropa ??= (Math.random() * ROPAS.length) | 0;
+  z.fase ??= Math.random() * 7;
+  const t = reloj * 6 + z.fase,
+    paso = Math.sin(t) * 5,
+    herido = z.vida < VIDA_VERDE;
+  disco(x + 4, y + 6, 11 * TAM, "#0005");
+  g.save();
+  g.translate(x, y);
+  g.rotate(z.a + Math.sin(t) * 0.14);
+  g.scale(TAM * 1.1, TAM * 1.1);
+  g.lineCap = g.lineJoin = "round";
+  // pies que arrastra
+  disco(paso, -5, 4, "#2b2118");
+  disco(-paso * 0.6, 6, 4, "#2b2118");
+  // brazos estirados, uno más adelantado que el otro
+  for (const [lado, largo] of [
+    [-1, 15 + paso * 0.5],
+    [1, 13 - paso * 0.5],
+  ]) {
+    linea([[0, lado * 9], [8, lado * 10], [largo, lado * 6]], "#14281d", 6);
+    linea([[0, lado * 9], [8, lado * 10], [largo, lado * 6]], "#7fb069", 3.5);
+    for (const dedo of [-2.5, 0, 2.5])
+      linea([[largo, lado * 6], [largo + 4, lado * 6 + dedo]], "#7fb069", 1.6);
+  }
+  // torso con la camisa rota
+  g.beginPath();
+  g.ellipse(-1, 0, 7, 12, 0, 0, 7);
+  g.fillStyle = ROPAS[z.ropa];
+  g.fill();
+  g.strokeStyle = "#14281d";
+  g.lineWidth = 1.5;
+  g.stroke();
+  poli([[-6, -8], [-1, -6], [-5, -3]], "#7fb069");
+  poli([[-7, 5], [-2, 7], [-6, 10]], "#7fb069");
+  // cabeza
+  disco(2, 0, 8.5, "#14281d");
+  disco(2, 0, 7.3, herido ? "#b5c99a" : "#8fbc6a");
+  disco(-2, -2.5, 2.6, "#4f7a46");
+  linea([[-3, 1], [-7, 3]], "#2b2118", 1.4);
+  linea([[-2, -3], [-7, -5]], "#2b2118", 1.4);
+  // ojos desiguales y brillantes, y boca
+  disco(6, -3.2, 2.6, "#ffee32");
+  disco(6.3, 3.2, 1.9, "#ffee32");
+  disco(6.8, -3.2, 1, "#c1121f");
+  disco(6.8, 3.2, 0.8, "#c1121f");
+  linea([[8.5, -1.8], [7.3, 0], [8.5, 1.8]], "#14281d", 1.3);
+  if (herido) linea([[0, 2], [4, 6]], "#c1121f", 2);
+  g.restore();
+}
+// Héroe visto desde arriba; el ángulo 0 mira a la derecha
+function dibujaHeroe(x, y) {
+  const borde = "#101a30",
+    piel = "#e8b384",
+    paso = Math.sin(andar) * 6,
+    culatazo = jugando && recarga > 0.16 ? -2 : 0;
+  // figura rellena con contorno, para que resalte sobre la calle
+  const forma = (color, trazo) => {
+    g.beginPath();
+    trazo();
+    g.fillStyle = color;
+    g.fill();
+    g.strokeStyle = borde;
+    g.lineWidth = 1.4;
+    g.stroke();
+  };
+  disco(x + 4, y + 6, 12 * TAM, "#0005");
+  g.save();
+  g.translate(x, y);
+  g.rotate(mira);
+  g.scale(TAM * 1.1, TAM * 1.1);
+  g.lineCap = g.lineJoin = "round";
+  // botas que dan el paso
+  for (const [px0, py] of [[paso, -6], [-paso, 6]])
+    forma("#3a2a1c", () => g.ellipse(px0, py, 5.5, 3.6, 0, 0, 7));
+  // mochila con su bolsa y correa
+  forma("#6b7f3a", () => g.roundRect(-13, -8, 9, 16, 3.5));
+  forma("#8aa04c", () => g.roundRect(-12, -4.5, 4, 9, 1.5));
+  linea([[-12, -6.5], [-6, -6.5]], "#3d4a20", 1.2);
+  // chamarra
+  forma("#e63946", () => g.ellipse(-1, 0, 7.5, 12.5, 0, 0, 7));
+  linea([[-3, -10.5], [-4.5, -6]], "#ff8089", 1.6);
+  // arma: culata de madera, cuerpo y cañón
+  g.save();
+  g.translate(culatazo, 0);
+  forma("#8a5a2b", () => g.roundRect(5, -0.5, 9, 5, 1.5));
+  forma("#8d99ae", () => g.roundRect(12, -3, 11, 6, 1.4));
+  forma("#56607a", () => g.roundRect(22, -1.8, 7, 3.6, 0.9));
+  linea([[14, -1.2], [21, -1.2]], "#eef1f6", 1.2);
+  // brazos: mangas y manos sobre el arma
+  for (const brazo of [
+    [[-1, -10], [10, -10], [18, -3]],
+    [[-1, 10], [8, 9.5], [10, 3.5]],
+  ]) {
+    linea(brazo, borde, 6.8);
+    linea(brazo, "#c92a37", 4.4);
+  }
+  forma(piel, () => g.arc(19, -2.2, 2.7, 0, 7));
+  forma(piel, () => g.arc(10.5, 3, 2.7, 0, 7));
+  g.restore();
+  // cabeza: orejas y gorra con visera hacia donde mira
+  forma(piel, () => g.arc(-0.5, -5.8, 1.9, 0, 7));
+  forma(piel, () => g.arc(-0.5, 5.8, 1.9, 0, 7));
+  forma("#1d4e89", () => g.ellipse(4, 0, 4.5, 4.6, 0, -Math.PI / 2, Math.PI / 2));
+  forma("#2667b0", () => g.arc(-0.5, 0, 6.2, 0, 7));
+  linea([[-5.5, 0], [4.5, 0]], "#1d4e89", 1);
+  disco(-0.5, 0, 1.3, "#ffd60a");
+  disco(-2, -2.8, 1.6, "#ffffff40");
+  g.restore();
+}
+function dibuja() {
+  g.fillStyle = "#d9c7a0";
+  g.fillRect(0, 0, W, H);
+  g.lineCap = g.lineJoin = "round";
+  for (const v of verdes)
+    if (ve(v.b)) {
+      traza(v.p);
+      g.fillStyle = "#74b852";
+      g.fill();
+    }
+  for (const a of aguas)
+    if (ve(a.b)) {
+      traza(a.p);
+      if (a.area) {
+        g.fillStyle = "#3fa7d6";
+        g.fill();
+      } else {
+        g.strokeStyle = "#3fa7d6";
+        g.lineWidth = 14 * E;
+        g.stroke();
+      }
+    }
+  const via = (w, col, f) => {
+    for (const c of calles)
+      if (ve(c.b) && (!f || f(c))) {
+        traza(c.p);
+        g.strokeStyle = col(c);
+        g.lineWidth = w(c) * E;
+        g.stroke();
+      }
+  };
+  via(
+    (c) => c.a + 4,
+    () => "#b9b2a6",
+  );
+  via(
+    (c) => c.a,
+    (c) => (c.peaton ? "#e8b98a" : "#4a4e57"),
+  );
+  g.setLineDash([12, 16]);
+  via(
+    () => 0.25,
+    () => "#ffd60a",
+    (c) => !c.peaton && c.a >= 8,
+  );
+  g.setLineDash([]);
+  nombresDeCalles();
+  dibujaZonas();
+  dibujaBotiquines();
+  for (const z of zombis) {
+    const [x, y] = px(z.x, z.y);
+    if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
+    dibujaZombi(z, x, y);
+  }
+  for (const b of balas) {
+    const [x, y] = px(b.x, b.y);
+    disco(x, y, 4, "#fff3b0");
+  }
+  dibujaAcidos();
+  // personaje
+  const cx = W / 2,
+    cy = H / 2;
+  dibujaHeroe(cx, cy);
+  for (const [x0, y0, r] of arboles) {
+    const [x, y] = px(x0, y0);
+    if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue;
+    // Los árboles se transparentan para no tapar al personaje ni a los zombis
+    const tapa = [yo, ...zombis].some((p) => Math.hypot(p.x - x0, p.y - y0) < r + 4);
+    g.globalAlpha = tapa ? 0.4 : 1;
+    arbol(x, y, r * E * 0.8);
+    g.globalAlpha = 1;
+  }
+  // edificios con volumen: el techo se desplaza según la distancia a la cámara
+  const hs = casas
+    .filter((h) => ve(h.b))
+    .map((h) => ({ h, d: Math.hypot((h.b[0] + h.b[2]) / 2 - yo.x, (h.b[1] + h.b[3]) / 2 - yo.y) }))
+    .sort((a, b) => b.d - a.d);
+  sombras(hs);
+  for (const { h } of hs) {
+    if (emblemas.length) h.em ??= emblemas.some((e) => dentro(e.x, e.y, h));
+    const n = Math.abs((h.b[0] * 7 + h.b[1] * 3) | 0),
+      k = 0.035 + (n % 5) * 0.012,
+      base = h.p.map((q) => px(...q)),
+      techo = base.map(([x, y]) => [x + (x - cx) * k, y + (y - cy) * k - 8]);
+    const col = h.em ? [255, 200, 30] : [
+        [231, 111, 81],
+        [244, 162, 97],
+        [233, 196, 106],
+        [42, 157, 143],
+        [214, 90, 140],
+        [106, 153, 190],
+        [240, 230, 210],
+      ][n % 7],
+      tono = (f) => `rgb(${col.map((c) => Math.min(255, c * f) | 0)})`;
+    for (let i = 1; i < base.length; i++) {
+      const [a, b] = [base[i - 1], base[i]];
+      poli([a, b, techo[i], techo[i - 1]], tono(Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 0.72 : 0.55));
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      // Ventanas planas, dentro de la pared y solo si la pared tiene suficiente fondo
+      const fondo = Math.hypot(
+        (techo[i - 1][0] + techo[i][0] - a[0] - b[0]) / 2,
+        (techo[i - 1][1] + techo[i][1] - a[1] - b[1]) / 2,
+      );
+      if (fondo < 9) continue;
+      for (let t = 10; t < l - 14; t += 18) ventana(a, b, techo[i - 1], techo[i], t / l, (t + 8) / l);
+    }
+    poli(techo, tono(1.05));
+    g.strokeStyle = "#fff9";
+    g.lineWidth = 2;
+    g.stroke();
+    azotea(techo, n, tono);
+  }
+  g.textAlign = "center";
+  g.font = "700 12px system-ui";
+  g.lineWidth = 4;
+  const rotulo = (t, x, y) => {
+    g.strokeStyle = "#14213d";
+    g.strokeText(t, x, y);
+    g.fillStyle = "#fff";
+    g.fillText(t, x, y);
+  };
+  for (const l of lugares) {
+    if (emblemas.some((e) => e.osm === l.n)) continue;
+    const [x, y] = px(l.x, l.y);
+    if (x < 0 || x > W || y < 0 || y > H) continue;
+    if (halladas.has(l.n)) rotulo(l.n, x, y - 12);
+    else rotulo("?", x, y - 12);
+  }
+  g.font = "800 15px system-ui";
+  for (const e of emblemas) {
+    const [x, y] = px(e.x, e.y);
+    if (x < -100 || x > W + 100 || y < -30 || y > H + 30) continue;
+    const ancho = g.measureText(e.nombre).width + 16;
+    g.fillStyle = "#14213d";
+    g.fillRect(x - ancho / 2, y - 30, ancho, 22);
+    g.fillStyle = "#ffc81e";
+    g.fillText(e.nombre, x, y - 14);
+  }
+  g.font = "700 12px system-ui";
+  efectos();
+  dibujaObjetivo();
+  mi.clearRect(0, 0, 160, 160);
+  const m = (p) => [80 + p[0] * 0.16, 80 + p[1] * 0.16];
+  mi.strokeStyle = "#8d99ae";
+  mi.lineWidth = 1;
+  for (const c of calles) {
+    mi.beginPath();
+    c.p.forEach((p, i) => mi[i ? "lineTo" : "moveTo"](...m(p)));
+    mi.stroke();
+  }
+  const punto = (p, c, r) => {
+    mi.fillStyle = c;
+    mi.beginPath();
+    mi.arc(...m(p), r, 0, 7);
+    mi.fill();
+  };
+  // Los zombis no salen en el minimapa: hay que descubrirlos
+  for (const l of zonas) punto([l.x, l.y], l.libre ? "#52d160" : "#ffee32", 6);
+  for (const b of botiquines) punto([b.x, b.y], "#fff", 2.5);
+  // Tú: flecha celeste con borde blanco que apunta hacia donde miras, y un aro que late
+  const [mx, my] = m([yo.x, yo.y]),
+    late = (reloj * 0.8) % 1;
+  mi.strokeStyle = `rgba(76, 217, 255, ${1 - late})`;
+  mi.lineWidth = 2;
+  mi.beginPath();
+  mi.arc(mx, my, 5 + late * 8, 0, 7);
+  mi.stroke();
+  mi.save();
+  mi.translate(mx, my);
+  mi.rotate(mira);
+  mi.scale(0.6, 0.6); // tamaño de la flecha
+  mi.beginPath();
+  mi.moveTo(16, 0);
+  mi.lineTo(-9, -8);
+  mi.lineTo(-3, 0);
+  mi.lineTo(-9, 8);
+  mi.closePath();
+  mi.lineJoin = "round";
+  mi.strokeStyle = "#fff";
+  mi.lineWidth = 4;
+  mi.stroke();
+  mi.fillStyle = "#0096ff";
+  mi.fill();
+  mi.restore();
+  if (jugando) {
+    g.fillStyle = "#14213d";
+    g.fillRect(W / 2 - 13, H / 2 - 19, 26, 5);
+    g.fillStyle = vida > 35 ? "#52d160" : "#ff3b3b";
+    g.fillRect(W / 2 - 12, H / 2 - 18, Math.max(0, vida) * 0.24, 3);
+    if (herido > 0.5) {
+      g.fillStyle = "#ff000033";
+      g.fillRect(0, 0, W, H);
+    }
+  }
+}
+let antes = 0;
+function paso(t) {
+  requestAnimationFrame(paso);
+  const dt = Math.min((t - antes) / 1000, 0.05);
+  antes = t;
+  if (!listo) return;
+  if (pausado) return dibuja(); // se sigue dibujando por si giran el celular
+  mover(dt);
+  // Teclado: un toque solo gira; al mantener, camina girando suavemente. El celular usa la palanca
+  let dx = 0,
+    dy = 0;
+  const rumbo = rumboTeclas();
+  if (rumbo !== null && performance.now() - teclaDesde > ESPERA_CAMINAR) {
+    const falta = diferencia(rumbo, mira);
+    mira += Math.sign(falta) * Math.min(Math.abs(falta), GIRO_POR_SEGUNDO * dt);
+    dx = Math.cos(mira);
+    dy = Math.sin(mira);
+  }
+  if (dedo) {
+    dx = dedo[0] - W / 2;
+    dy = dedo[1] - H / 2;
+  }
+  if (palanca) {
+    // Empujón corto: solo gira. Empujón hasta la orilla: camina
+    if (palanca.camina) {
+      dx = palanca.x;
+      dy = palanca.y;
+    } else if (jugando) mira = Math.atan2(palanca.y, palanca.x);
+  }
+  // Botón Correr: avanza hacia donde mira, aunque no se toque la palanca
+  if (corriendo && !(palanca && palanca.camina)) {
+    dx = Math.cos(mira);
+    dy = Math.sin(mira);
+  }
+  if (!jugando) dx = dy = 0;
+  const l = Math.hypot(dx, dy);
+  if (l) {
+    andar += dt * (teclas.shift ? 22 : 14);
+    mira = Math.atan2(dy, dx);
+    const v = ((teclas.shift ? VELOCIDAD_CORRER : 14) * dt) / l,
+      nx = yo.x + dx * v,
+      ny = yo.y + dy * v,
+      atrapado = !libre(yo.x, yo.y);
+    if (atrapado || libre(nx, yo.y)) yo.x = nx;
+    if (atrapado || libre(yo.x, ny)) yo.y = ny;
+  }
+  for (const p of lugares)
+    if (!halladas.has(p.n) && Math.hypot(p.x - yo.x, p.y - yo.y) < 18) {
+      halladas.add(p.n);
+      try {
+        localStorage.setItem("culiacan", JSON.stringify([...halladas]));
+      } catch (e) {}
+      $("msg").textContent = "Descubriste: " + p.n;
+      $("msg").style.display = "block";
+      clearTimeout(msgT);
+      msgT = setTimeout(() => ($("msg").style.display = "none"), 3000);
+      contar();
+    }
+  const c = enCalle(yo.x, yo.y);
+  $("calle").textContent = (c && c.n) || "Centro de Culiacán";
+  $("mis").textContent = jugando && CON_ZOMBIS
+    ? `🧟 quedan ${zombis.length} · ❤ ${Math.max(0, vida)} · ★ ${puntos}`
+    : "";
+  if (jugando && cursor) mira = Math.atan2(cursor[1] - H / 2, cursor[0] - W / 2);
+  dibuja();
+  if (jugando) {
+    // línea de mira
+    g.strokeStyle = "#ffffffaa";
+    g.lineWidth = 2;
+    g.setLineDash([6, 8]);
+    g.beginPath();
+    g.moveTo(W / 2 + Math.cos(mira) * 30, H / 2 + Math.sin(mira) * 30);
+    g.lineTo(W / 2 + Math.cos(mira) * 140, H / 2 + Math.sin(mira) * 140);
+    g.stroke();
+    g.setLineDash([]);
+  }
+  if (jugando && cursor) {
+    // mira
+    const [x, y] = cursor;
+    g.strokeStyle = "#fff";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(x, y, 10, 0, 7);
+    g.moveTo(x - 16, y);
+    g.lineTo(x - 5, y);
+    g.moveTo(x + 5, y);
+    g.lineTo(x + 16, y);
+    g.moveTo(x, y - 16);
+    g.lineTo(x, y - 5);
+    g.moveTo(x, y + 5);
+    g.lineTo(x, y + 16);
+    g.stroke();
+  }
+}
+requestAnimationFrame(paso);
+// Ajustes del teclado (no afectan al celular)
+const ESPERA_CAMINAR = 180, // milisegundos: menos que esto cuenta como toque
+  GIRO_POR_SEGUNDO = Math.PI * 3;
+let teclaDesde = 0;
+const diferencia = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+function rumboTeclas() {
+  const x = (teclas.arrowright || teclas.d ? 1 : 0) - (teclas.arrowleft || teclas.a ? 1 : 0),
+    y = (teclas.arrowdown || teclas.s ? 1 : 0) - (teclas.arrowup || teclas.w ? 1 : 0);
+  return x || y ? Math.atan2(y, x) : null;
+}
+addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if ((k === "p" || k === "escape") && !e.repeat) pausar(!pausado);
+  if (pausado) return;
+  teclas[k] = 1;
+  if (jugando && !e.repeat && /^(arrow(up|down|left|right)|[wasd])$/.test(k)) {
+    const rumbo = rumboTeclas();
+    if (rumbo !== null) {
+      // Cada toque recorre la mitad de lo que falta: dos toques completan el giro
+      const falta = diferencia(rumbo, mira),
+        cerca = Math.abs(falta) <= (50 * Math.PI) / 180;
+      // Si ya mira hacia allá, camina sin esperar
+      teclaDesde = Math.abs(falta) < 0.1 ? 0 : performance.now();
+      mira = cerca ? rumbo : mira + falta / 2;
+    }
+  }
+  if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault();
+});
+addEventListener("keyup", (e) => (teclas[e.key.toLowerCase()] = 0));
+addEventListener("blur", () => {
+  teclas = {};
+  dedo = raton = null;
+  pausar(true);
+});
+document.addEventListener("visibilitychange", () => document.hidden && pausar(true));
+$("pausar").onclick = () => {
+  $("pausar").blur();
+  pausar(!pausado);
+};
+// En el celular, tocar el juego pausa; con ratón no, porque el clic dispara
+cv.onpointerup = (e) => {
+  if (pausado) pausar(false);
+  else if (tactil && e.pointerType !== "mouse") pausar(true);
+};
+// El mismo toque que pausó no debe quitar la pausa
+$("pausa").onclick = () => performance.now() - pausadoDesde > 350 && pausar(false);
+cv.onpointerdown = cv.onpointermove = (e) => {
+  if (tactil && e.pointerType !== "mouse") return;
+  const abajo = e.type === "pointerdown";
+  if (e.pointerType === "mouse") {
+    if (abajo || raton) raton = [e.clientX, e.clientY];
+  } else if (abajo || dedo) dedo = [e.clientX, e.clientY];
+};
+const soltar = () => (dedo = raton = null);
+addEventListener("pointerup", soltar);
+addEventListener("pointercancel", soltar);
+
+// Botonera táctil: la palanca solo gira; Correr avanza hacia donde miras.
+// Ponlo en false para que la palanca también camine al empujarla a fondo
+const PALANCA_SOLO_GIRA = true;
+let palanca = null,
+  boton = false,
+  corriendo = false;
+const base = $("palanca"),
+  perilla = $("perilla");
+function moverPalanca(e) {
+  const r = base.getBoundingClientRect(),
+    max = r.width / 2 - 20;
+  let x = e.clientX - r.left - r.width / 2,
+    y = e.clientY - r.top - r.height / 2;
+  const d = Math.hypot(x, y);
+  if (d > max) {
+    x *= max / d;
+    y *= max / d;
+  }
+  perilla.style.transform = `translate(${x}px, ${y}px)`;
+  // Zona muerta al centro para que no camine con solo rozarla
+  palanca = d > 8 ? { x, y, camina: !PALANCA_SOLO_GIRA && d > max * 0.6 } : null;
+  cursor = null;
+}
+function soltarPalanca() {
+  palanca = null;
+  perilla.style.transform = "";
+}
+base.onpointerdown = (e) => {
+  base.setPointerCapture(e.pointerId);
+  moverPalanca(e);
+};
+base.onpointermove = (e) => {
+  if (base.hasPointerCapture(e.pointerId)) moverPalanca(e);
+};
+base.onpointerup = base.onpointercancel = base.onlostpointercapture = soltarPalanca;
+for (const [id, poner] of [
+  ["disparo", (v) => (boton = v)],
+  ["correr", (v) => (teclas.shift = corriendo = v)],
+]) {
+  const b = $(id);
+  b.onpointerdown = (e) => {
+    b.setPointerCapture(e.pointerId);
+    poner(true);
+  };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => poner(false);
+}
+$("botonera").oncontextmenu = (e) => e.preventDefault();
+
+const q = `[out:json][timeout:40];(way(${BB});node["name"](${BB}););out body geom;`;
+const API = `https://api.openstreetmap.org/api/0.6/map?bbox=${BB[1]},${BB[0]},${BB[3]},${BB[2]}`;
+$("enlace").href = API;
+async function bajar() {
+  $("estado").textContent = "Cargando el mapa…";
+  $("manual").hidden = true;
+  // Primero el mapa guardado en el proyecto; internet solo si falta o está dañado
+  for (const u of ["datos/map.osm", API, "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q)]) {
+    try {
+      const r = await fetch(u, { signal: AbortSignal.timeout(45000) });
+      if (!r.ok) throw Error(r.status);
+      armar(leer(await r.text()));
+      await edificiosLocales();
+      return;
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+  if (!listo) {
+    $("estado").textContent = "No se pudo cargar el mapa.";
+    $("manual").hidden = false;
+  }
+}
+$("jugar").onclick = () => {
+  $("jugar").blur();
+  empezar();
+};
+function cargarEdificios(texto) {
+  try {
+    const nuevas = [];
+    for (const f of JSON.parse(texto).features) {
+      const q = f.geometry;
+      for (const poly of q.type === "Polygon"
+        ? [q.coordinates]
+        : q.type === "MultiPolygon"
+          ? q.coordinates
+          : []) {
+        const p = poly[0].map(([lo, la]) => xy(la, lo));
+        if (p.some(([x, y]) => Math.abs(x) < 700 && Math.abs(y) < 700)) nuevas.push({ p, b: caja(p) });
+      }
+    }
+    if (!nuevas.length) throw Error("no hay edificios del centro en ese archivo");
+    casas = nuevas;
+    preparar();
+    $("extraest").textContent = casas.length + " edificios cargados";
+  } catch (x) {
+    $("extraest").textContent = "No se pudo cargar: " + x.message;
+  }
+}
+$("extra").onchange = async (e) => cargarEdificios(await e.target.files[0].text());
+// Si datos/culiacan.geojson existe, se carga solo, después del mapa
+async function edificiosLocales() {
+  try {
+    const r = await fetch("datos/culiacan.geojson");
+    if (r.ok) cargarEdificios(await r.text());
+  } catch (e) {}
+}
+// Lugares emblemáticos: edita datos/emblematicos.json para cambiar nombres o agregar otros
+let emblemas = [];
+fetch("datos/emblematicos.json")
+  .then((r) => r.json())
+  .then((l) => {
+    emblemas = l.map((e) => {
+      const [x, y] = xy(e.lat, e.lon);
+      return { ...e, x, y };
+    });
+    for (const h of casas) delete h.em;
+  })
+  .catch((e) => console.warn(e));
+$("reintentar").onclick = bajar;
+$("archivo").onchange = async (e) => {
+  try {
+    armar(leer(await e.target.files[0].text()));
+    await edificiosLocales();
+  } catch (x) {
+    $("estado").textContent = "No pude leer ese archivo: " + x.message;
+  }
+};
+bajar();

@@ -1,6 +1,15 @@
-const LAT = 24.8069,
-  LON = -107.394,
-  D = 0.0045,
+// Cada misión tiene su propio mapa, centrado en su edificio
+const MISION = {
+  nombre: "Santuario",
+  lat: 24.808215,
+  lon: -107.400559,
+  radio: 300, // metros del centro a la orilla; el minimapa muestra justo esto
+  datos: "datos/santuario/",
+};
+const LAT = MISION.lat,
+  LON = MISION.lon,
+  RADIO = MISION.radio,
+  D = (RADIO + 60) / 110540,
   BB = [LAT - D, LON - D, LAT + D, LON + D];
 const $ = (id) => document.getElementById(id),
   cv = $("c"),
@@ -120,11 +129,9 @@ function armar(els) {
       !vistos.has(t.name)
     ) {
       vistos.add(t.name);
-      lugares.push({
-        n: t.name,
-        x: p.reduce((s, q) => s + q[0], 0) / p.length,
-        y: p.reduce((s, q) => s + q[1], 0) / p.length,
-      });
+      const x = p.reduce((s, q) => s + q[0], 0) / p.length,
+        y = p.reduce((s, q) => s + q[1], 0) / p.length;
+      if (adentro(x, y, 5)) lugares.push({ n: t.name, x, y });
     }
   }
   for (const c of calles) if (!c.peaton) c.a *= ANCHO_CALLES;
@@ -187,7 +194,10 @@ function enCalle(x, y) {
   return m < 12 ? r : null;
 }
 // Las calles siempre se pueden cruzar, aunque un edificio las cubra
+// ¿Está dentro de las barricadas, a más de "margen" metros de ellas?
+const adentro = (x, y, margen) => Math.max(Math.abs(x), Math.abs(y)) < RADIO - margen;
 function libre(x, y) {
+  if (!adentro(x, y, 3)) return false;
   const c = enCalle(x, y);
   if (c && cerca(x, y, c) < c.a / 2) return true;
   return !casas.some((h) => dentro(x, y, h));
@@ -327,7 +337,7 @@ function nombresDeCalles() {
 }
 function preparar() {
   despejarCalles();
-  red = puntosCalle();
+  red = puntosCalle().filter((p) => adentro(p.x, p.y, 10));
   arboles = [];
   for (const p of red)
     if (Math.random() < 0.3) {
@@ -1103,6 +1113,30 @@ function dibujaHeroe(x, y) {
   disco(-2, -2.8, 1.6, "#ffffff40");
   g.restore();
 }
+// La orilla del mapa: afuera queda oscuro y una valla de franjas cierra el paso
+function dibujaBarricadas() {
+  const [x0, y0] = px(-RADIO, -RADIO),
+    [x1, y1] = px(RADIO, RADIO);
+  if (x0 < -20 && y0 < -20 && x1 > W + 20 && y1 > H + 20) return; // no se ve ninguna orilla
+  g.fillStyle = "#14213de6";
+  g.beginPath();
+  g.rect(-10, -10, W + 20, H + 20);
+  g.rect(x0, y0, x1 - x0, y1 - y0);
+  g.fill("evenodd");
+  g.lineCap = "butt";
+  for (const [color, ancho, franjas] of [
+    ["#14213d", 3.4, []],
+    ["#fff", 2.4, []],
+    ["#e8590c", 2.4, [3 * E, 3 * E]],
+  ]) {
+    g.strokeStyle = color;
+    g.lineWidth = ancho * E;
+    g.setLineDash(franjas);
+    g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  }
+  g.setLineDash([]);
+  g.lineCap = "round";
+}
 function dibuja() {
   g.fillStyle = "#d9c7a0";
   g.fillRect(0, 0, W, H);
@@ -1215,6 +1249,7 @@ function dibuja() {
     g.stroke();
     azotea(techo, n, tono);
   }
+  dibujaBarricadas();
   g.textAlign = "center";
   g.font = "700 12px system-ui";
   g.lineWidth = 4;
@@ -1245,7 +1280,7 @@ function dibuja() {
   efectos();
   dibujaObjetivo();
   mi.clearRect(0, 0, 160, 160);
-  const m = (p) => [80 + p[0] * 0.16, 80 + p[1] * 0.16];
+  const m = (p) => [80 + (p[0] * 80) / RADIO, 80 + (p[1] * 80) / RADIO];
   mi.strokeStyle = "#8d99ae";
   mi.lineWidth = 1;
   for (const c of calles) {
@@ -1505,7 +1540,7 @@ async function bajar() {
   $("estado").textContent = "Cargando el mapa…";
   $("manual").hidden = true;
   // Primero el mapa guardado en el proyecto; internet solo si falta o está dañado
-  for (const u of ["datos/map.osm", API, "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q)]) {
+  for (const u of [MISION.datos + "map.osm", API, "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q)]) {
     try {
       const r = await fetch(u, { signal: AbortSignal.timeout(45000) });
       if (!r.ok) throw Error(r.status);
@@ -1536,7 +1571,7 @@ function cargarEdificios(texto) {
           ? q.coordinates
           : []) {
         const p = poly[0].map(([lo, la]) => xy(la, lo));
-        if (p.some(([x, y]) => Math.abs(x) < 700 && Math.abs(y) < 700)) nuevas.push({ p, b: caja(p) });
+        if (p.some(([x, y]) => adentro(x, y, -40))) nuevas.push({ p, b: caja(p) });
       }
     }
     if (!nuevas.length) throw Error("no hay edificios del centro en ese archivo");
@@ -1548,10 +1583,10 @@ function cargarEdificios(texto) {
   }
 }
 $("extra").onchange = async (e) => cargarEdificios(await e.target.files[0].text());
-// Si datos/culiacan.geojson existe, se carga solo, después del mapa
+// Los edificios de la misión se cargan solos, después del mapa
 async function edificiosLocales() {
   try {
-    const r = await fetch("datos/culiacan.geojson");
+    const r = await fetch(MISION.datos + "edificios.geojson");
     if (r.ok) cargarEdificios(await r.text());
   } catch (e) {}
 }
@@ -1560,10 +1595,13 @@ let emblemas = [];
 fetch("datos/emblematicos.json")
   .then((r) => r.json())
   .then((l) => {
-    emblemas = l.map((e) => {
-      const [x, y] = xy(e.lat, e.lon);
-      return { ...e, x, y };
-    });
+    // Solo los que caen dentro del mapa de esta misión
+    emblemas = l
+      .map((e) => {
+        const [x, y] = xy(e.lat, e.lon);
+        return { ...e, x, y };
+      })
+      .filter((e) => adentro(e.x, e.y, 15));
     for (const h of casas) delete h.em;
   })
   .catch((e) => console.warn(e));

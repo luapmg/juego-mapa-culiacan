@@ -77,27 +77,8 @@ button {
   margin: 4px 0;
   font-weight: 700;
 }
-#inicio {
-  position: fixed;
-  inset: 0;
-  display: none;
-  place-content: center;
-  text-align: center;
-  background: #14213dd9;
-  color: #fff;
-  padding: 20px;
-}
-#inicio h1 {
-  font-size: clamp(30px, 7vw, 60px);
-  margin: 0;
-  color: #fca311;
-  text-shadow: 0 4px #0008;
-}
 
 /* Pantallas chicas: celular vertical u horizontal */
-#inicio {
-  overflow: auto;
-}
 @media (max-width: 700px), (max-height: 500px) {
   .p {
     padding: 5px 8px;
@@ -131,22 +112,12 @@ button {
     font-size: 9px;
     padding: 2px 5px;
   }
-  #inicio {
-    padding: 12px;
-    font-size: 13px;
-  }
-  #inicio h1 {
-    font-size: 28px;
-  }
 }
 
 /* Botonera táctil debajo de la pantalla de juego */
 #botonera,
 .movil {
   display: none;
-}
-#inicio {
-  z-index: 5;
 }
 .tactil #botonera {
   position: fixed;
@@ -279,39 +250,16 @@ button {
   color: #fca311;
 }
 
-/* Selección de misiones en la pantalla de inicio */
-#texto b {
-  font-size: 1.25em;
-  color: #fca311;
-}
-#misiones {
-  margin-top: 18px;
-}
-#misiones button {
-  padding: 6px 12px;
-  background: #ffffff22;
-  font-weight: 600;
-}
-#misiones .elegida {
-  background: none;
-  box-shadow: inset 0 0 0 2px #fca311;
-  cursor: default;
-}
-#misiones button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 /* Portada */
 #portada {
   position: fixed;
   inset: 0;
-  z-index: 6;
+  z-index: 7;
   background: #070d14;
   transition: opacity 0.45s;
 }
 #portada[hidden],
-#menu button[hidden] {
+#menu [hidden] {
   display: none;
 }
 #portada.fuera {
@@ -332,6 +280,18 @@ button {
   width: min(80vw, 340px);
   display: grid;
   gap: 12px;
+}
+#opciones,
+#misiones {
+  display: grid;
+  gap: 12px;
+}
+#destino {
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff0c9;
 }
 #menu button {
   margin: 0;
@@ -394,4 +354,178 @@ button {
   display: block;
   font-size: 17px;
   color: #fca311;
+}
+#menu .volver,
+#otro {
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff0c9;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* Pantallas de misión: presentación, resultados y derrota */
+#mision {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  background: #070d14;
+  color: #fff0c9;
+  font-size: 15px;
+  line-height: 1.45;
+  transition: opacity 0.45s;
+}
+#mision[hidden],
+#mision [hidden] {
+  display: none;
+}
+#mision.fuera {
+  opacity: 0;
+  pointer-events: none;
+}
+#vista {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#titulo {
+  position: absolute;
+  top: max(5vh, env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  gap: 1.2vh;
+}
+#ficha {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(1.5vh, env(safe-area-inset-bottom));
+  width: min(86vw, 380px);
+  display: grid;
+  gap: 1.3vh;
+}
+#filas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1.2vh;
+}
+#filas li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: opacity 0.4s;
+}
+#filas li.lejos {
+  opacity: 0.5;
+}
+#filas .valor {
+  margin-left: auto;
+}
+#historia {
+  margin: 0;
+  text-wrap: balance;
+}
+#seguir {
+  height: clamp(48px, 8.4vh, 72px);
+  margin: 0;
+  padding: 0;
+  background: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.08s;
+}
+#seguir canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+#seguir:active {
+  transform: translateY(3px) scale(0.985);
+}
+#seguir:focus-visible,
+#otro:focus-visible {
+  outline: 3px solid #fff3cf;
+  outline-offset: 4px;
+}
+.entra {
+  animation: entra 0.5s both cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.golpe {
+  animation: golpe 0.45s both cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+@keyframes entra {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes golpe {
+  from {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+@media (orientation: landscape) {
+  #titulo {
+    left: 5vw;
+    right: auto;
+    justify-items: start;
+  }
+  #ficha {
+    left: 5vw;
+    transform: none;
+    width: min(42vw, 420px);
+  }
+}
+@media (max-height: 699px) {
+  #ficha {
+    gap: 0.9vh;
+  }
+  #historia {
+    font-size: 13.5px;
+  }
+  #menu .volver,
+  #otro {
+    height: 32px;
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .entra,
+  .golpe {
+    animation: none;
+  }
+}
+
+/* Celular horizontal: los botones de la portada van lado a lado para no tapar el título */
+@media (orientation: landscape) {
+  #destino {
+    padding: 4px 12px;
+    background: #070d14cc;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #encelular {
+    display: none;
+  }
+  #opciones,
+  #misiones {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+  }
+  #destino,
+  #menu .volver,
+  #destino[hidden] + #entrar {
+    grid-column: 1 / -1;
+  }
 }

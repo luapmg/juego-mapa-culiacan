@@ -6,6 +6,8 @@
 const MISIONES = [
   {
     nombre: "El Santuario",
+    rotulos: ["EL SANTUARIO", "PLAZUELA ROSALES"],
+    historia: "Los zombis tomaron el centro. Libera estos dos lugares para abrirte paso.",
     lat: 24.808215,
     lon: -107.400559,
     radio: 300,
@@ -20,6 +22,8 @@ const MISIONES = [
   },
   {
     nombre: "La Catedral",
+    rotulos: ["LA CATEDRAL", "PLAZUELA OBREGÓN"],
+    historia: "La horda se juntó en la Catedral. En la plazuela te pueden rodear por todos lados.",
     lat: 24.808711,
     lon: -107.394109,
     radio: 300,
@@ -287,6 +291,8 @@ let arboles = [],
   herido = 0,
   jugando = false,
   puntos = 0,
+  tiempo = 0, // segundos jugados en esta partida
+  alInicio = 0, // zombis con los que empezó
   andar = 0,
   mira = 0,
   proximoGrunido = 0,
@@ -696,17 +702,17 @@ function conAyuda(angulo) {
 function empezar() {
   son.iniciar();
   jugando = true;
-  puntos = 0;
+  puntos = tiempo = 0;
   proximoGrunido = reloj + 0.5;
   vida = 100;
   zombis = [];
   balas = [];
   acidos = [];
   dedo = raton = null;
-  $("inicio").style.display = "none";
   $("pausar").hidden = false;
   irAlInicio();
   sembrarZombis();
+  alInicio = zombis.length;
   sembrarBotiquines();
 }
 let pausado = false,
@@ -725,49 +731,66 @@ function pausar(si) {
   $("pausar").setAttribute("aria-label", si ? "Continuar" : "Pausa");
   son.pausa(si);
 }
-// Botones para elegir entre las misiones ya desbloqueadas
-function pintaMisiones() {
-  $("misiones").replaceChildren(
-    ...MISIONES.map((m, n) => {
-      const b = document.createElement("button");
-      b.textContent = (n > desbloqueada ? "🔒 " : "") + `${n + 1}. ${m.nombre}`;
-      b.disabled = n > desbloqueada;
-      if (n === NUMERO) b.className = "elegida";
-      else b.onclick = () => irAMision(n);
-      return b;
-    }),
-  );
+const juntos = (l) => l.map((x) => x.nombre).join(" y "),
+  mayuscula = (t) => t[0].toUpperCase() + t.slice(1);
+function volverALaPortada() {
+  escenas.ocultar();
+  abrirPortada();
 }
-$("texto").innerHTML =
-  `<b>Misión ${NUMERO + 1}: ${MISION.nombre}</b><br>Libera ${MISION.lugares.map((l) => l.nombre).join(" y ")}.<br>Acaba con todos los zombis de cada lugar.`;
-$("siguiente").onclick = () => irAMision(NUMERO + 1);
-pintaMisiones();
+// Animación que explica la misión; INICIAR empieza a jugar
+function presentar() {
+  escenas.mostrar({
+    tipo: "mision",
+    escena: NUMERO,
+    titulo: "MISIÓN " + (NUMERO + 1),
+    lugares: MISION.rotulos,
+    historia: MISION.historia,
+    boton: "INICIAR",
+    accion: iniciar,
+    otro: { texto: "Volver a la portada", accion: volverALaPortada },
+  });
+}
+function resultados(gano, esRecord) {
+  const ultima = NUMERO + 1 === MISIONES.length,
+    faltan = zonas.filter((l) => !l.libre),
+    marca = esRecord ? " ¡Nuevo récord de puntos!" : ` Tu récord: ${record} puntos.`;
+  escenas.mostrar({
+    tipo: gano ? "logro" : "derrota",
+    escena: NUMERO,
+    titulo: "MISIÓN " + (NUMERO + 1),
+    segundo: gano ? "CUMPLIDA" : "TE ALCANZARON",
+    datos: [
+      ["ZOMBIS", alInicio - zombis.length],
+      ["TIEMPO", Math.round(tiempo), true],
+      ["PUNTOS", puntos],
+    ],
+    historia: gano
+      ? `${mayuscula(juntos(MISION.lugares))} están a salvo.${ultima ? " ¡Completaste todas las misiones!" : ""}${marca}`
+      : `Te faltó liberar ${juntos(faltan)}.${marca}`,
+    boton: !gano ? "REINTENTAR" : ultima ? "REPETIR" : "CONTINUAR",
+    accion: gano && !ultima ? () => irAMision(NUMERO + 1) : iniciar,
+    otro: gano && !ultima ? { texto: "Repetir esta misión", accion: iniciar } : { texto: "Volver a la portada", accion: volverALaPortada },
+  });
+}
 function termina(gano) {
   jugando = false;
   $("pausar").hidden = true;
   son(gano ? "victoria" : "derrota");
   son.fondo(0, true);
   dedo = raton = null;
-  if (puntos > record) {
+  const esRecord = puntos > record;
+  if (esRecord) {
     record = puntos;
     guarda("culiacan_record_mision" + (NUMERO + 1), record);
   }
-  const sigue = gano && NUMERO + 1 < MISIONES.length;
-  if (sigue && desbloqueada <= NUMERO) guarda("culiacan_desbloqueada", (desbloqueada = NUMERO + 1));
-  $("texto").innerHTML =
-    `<b>${gano ? `¡Misión ${NUMERO + 1} cumplida!` : "Los zombis te alcanzaron."}</b><br>` +
-    (gano
-      ? `Liberaste ${MISION.lugares.map((l) => l.nombre).join(" y ")}.`
-      : `Lugares liberados: ${liberadas()} de ${zonas.length}`) +
-    `<br>Puntos: ${puntos} · Récord: ${record}` +
-    (gano && !sigue ? "<br>¡Completaste todas las misiones!" : "");
-  $("jugar").textContent = gano ? "Jugar otra vez" : "Reintentar";
-  $("siguiente").hidden = !sigue;
-  pintaMisiones();
-  $("inicio").style.display = "grid";
+  if (gano && NUMERO + 1 < MISIONES.length && desbloqueada <= NUMERO)
+    guarda("culiacan_desbloqueada", (desbloqueada = NUMERO + 1));
+  // Un momento para ver el final antes de los resultados
+  setTimeout(() => resultados(gano, esRecord), 1100);
 }
 function mover(dt) {
   reloj += dt;
+  if (jugando) tiempo += dt;
   if (!jugando) return;
   recarga -= dt;
   herido -= dt;
@@ -1432,7 +1455,7 @@ function paso(t) {
   requestAnimationFrame(paso);
   const dt = Math.min((t - antes) / 1000, 0.05);
   antes = t;
-  if (!listo || (portada.visible && !quiereEntrar)) return; // la portada tapa el mapa
+  if (!listo || portada.visible || escenas.visible) return; // esas pantallas tapan el mapa
   if (pausado) return dibuja(); // se sigue dibujando por si giran el celular
   mover(dt);
   // Teclado: un toque solo gira; al mantener, camina girando suavemente. El celular usa la palanca
@@ -1549,7 +1572,7 @@ addEventListener("keydown", (e) => {
       mira = cerca ? rumbo : mira + falta / 2;
     }
   }
-  if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault();
+  if (jugando && (e.key.startsWith("Arrow") || e.key === " ")) e.preventDefault();
 });
 addEventListener("keyup", (e) => (teclas[e.key.toLowerCase()] = 0));
 addEventListener("blur", () => {
@@ -1631,29 +1654,69 @@ $("botonera").oncontextmenu = (e) => e.preventDefault();
 const q = `[out:json][timeout:40];(way(${BB});node["name"](${BB}););out body geom;`;
 const API = `https://api.openstreetmap.org/api/0.6/map?bbox=${BB[1]},${BB[0]},${BB[3]},${BB[2]}`;
 $("enlace").href = API;
-// Se entra cuando el mapa ya cargó y el jugador ya tocó JUGAR, en el orden que sea
+// Se juega cuando el mapa ya cargó y el jugador ya tocó INICIAR, en el orden que sea
 let mapaCargado = false,
-  quiereEntrar = false;
+  quiereJugar = false;
 function mapaListo() {
   mapaCargado = true;
   $("carga").style.display = "none";
-  if (quiereEntrar === "jugar") empezar();
-  else if (quiereEntrar) $("inicio").style.display = "grid";
+  if (quiereJugar) empezar();
 }
-$("entrar").onclick = () => {
-  if (quiereEntrar) return;
-  $("entrar").blur();
+function iniciar() {
   son.iniciar(); // el navegador solo permite el sonido después de un toque
-  // La primera vez entra directo; si ya hay misiones desbloqueadas, deja elegir
-  quiereEntrar = desbloqueada ? "elegir" : "jugar";
+  quiereJugar = true;
+  escenas.ocultar();
+  if (mapaCargado) empezar();
+}
+// Portada: JUGAR abre tu misión; MISIONES sale cuando ya hay más de una desbloqueada
+function abrirPortada() {
+  verMisiones(false);
+  $("destino").textContent = `Misión ${NUMERO + 1}: ${MISION.nombre}`;
+  $("destino").hidden = $("elegir").hidden = !desbloqueada;
+  portada.mostrar();
+}
+function verMisiones(si) {
+  $("opciones").hidden = si;
+  $("misiones").hidden = !si;
+}
+function entrarA(n) {
+  if (!portada.visible) return;
+  son.iniciar();
+  if (n !== NUMERO) return irAMision(n);
+  presentar();
   portada.ocultar();
-  if (mapaCargado) mapaListo();
+}
+$("entrar").onclick = () => entrarA(NUMERO);
+$("elegir").onclick = () => {
+  const volver = document.createElement("button");
+  volver.className = "volver";
+  volver.textContent = "Volver";
+  volver.onclick = () => {
+    verMisiones(false);
+    portada.redibujar();
+  };
+  $("misiones").replaceChildren(
+    ...MISIONES.slice(0, desbloqueada + 1).map((m, n) => {
+      const b = document.createElement("button");
+      b.dataset.texto = `${n + 1} ${m.rotulos[0]}`;
+      if (n !== NUMERO) b.dataset.hueca = "";
+      b.setAttribute("aria-label", `Misión ${n + 1}: ${m.nombre}`);
+      b.append(document.createElement("canvas"));
+      b.onclick = () => entrarA(n);
+      return b;
+    }),
+    volver,
+  );
+  verMisiones(true);
+  portada.redibujar();
 };
+let directo = false;
 try {
-  if (sessionStorage.getItem("culiacan_directo")) quiereEntrar = "elegir";
+  directo = sessionStorage.getItem("culiacan_directo");
   sessionStorage.removeItem("culiacan_directo");
 } catch (e) {}
-if (!quiereEntrar) portada.mostrar();
+if (directo) presentar();
+else abrirPortada();
 async function bajar() {
   $("estado").textContent = "Cargando el mapa…";
   $("manual").hidden = true;
@@ -1675,10 +1738,6 @@ async function bajar() {
     $("manual").hidden = false;
   }
 }
-$("jugar").onclick = () => {
-  $("jugar").blur();
-  empezar();
-};
 function cargarEdificios(texto) {
   try {
     const nuevas = [];
@@ -1696,12 +1755,10 @@ function cargarEdificios(texto) {
     if (!nuevas.length) throw Error("no hay edificios del centro en ese archivo");
     casas = nuevas;
     preparar();
-    $("extraest").textContent = casas.length + " edificios cargados";
   } catch (x) {
-    $("extraest").textContent = "No se pudo cargar: " + x.message;
+    console.warn("No se pudieron cargar los edificios: " + x.message);
   }
 }
-$("extra").onchange = async (e) => cargarEdificios(await e.target.files[0].text());
 // Los edificios de la misión se cargan solos, después del mapa
 async function edificiosLocales() {
   try {

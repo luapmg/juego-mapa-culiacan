@@ -53,6 +53,9 @@ const NUMERO = Math.min(guardado("culiacan_mision"), desbloqueada),
 // Cambiar de misión carga la página de nuevo, con el otro mapa
 function irAMision(n) {
   guarda("culiacan_mision", n);
+  try {
+    sessionStorage.setItem("culiacan_directo", 1); // al volver, sin pasar por la portada
+  } catch (e) {}
   location.reload();
 }
 const LAT = MISION.lat,
@@ -197,8 +200,6 @@ function armar(els) {
   preparar();
   irAlInicio();
   listo = true;
-  $("carga").style.display = "none";
-  $("inicio").style.display = "grid";
   contar();
 }
 // Pone al personaje en la calle más cercana al inicio de la misión, mirando hacia el centro
@@ -1431,7 +1432,7 @@ function paso(t) {
   requestAnimationFrame(paso);
   const dt = Math.min((t - antes) / 1000, 0.05);
   antes = t;
-  if (!listo) return;
+  if (!listo || (portada.visible && !quiereEntrar)) return; // la portada tapa el mapa
   if (pausado) return dibuja(); // se sigue dibujando por si giran el celular
   mover(dt);
   // Teclado: un toque solo gira; al mantener, camina girando suavemente. El celular usa la palanca
@@ -1473,7 +1474,8 @@ function paso(t) {
     if (atrapado || libre(yo.x, ny)) yo.y = ny;
   }
   for (const p of lugares)
-    if (!halladas.has(p.n) && Math.hypot(p.x - yo.x, p.y - yo.y) < 18) {
+    // Si hay otro mensaje en pantalla, espera a que se quite para no taparlo
+    if (!halladas.has(p.n) && $("msg").style.display !== "block" && Math.hypot(p.x - yo.x, p.y - yo.y) < 18) {
       halladas.add(p.n);
       try {
         localStorage.setItem("culiacan", JSON.stringify([...halladas]));
@@ -1629,6 +1631,29 @@ $("botonera").oncontextmenu = (e) => e.preventDefault();
 const q = `[out:json][timeout:40];(way(${BB});node["name"](${BB}););out body geom;`;
 const API = `https://api.openstreetmap.org/api/0.6/map?bbox=${BB[1]},${BB[0]},${BB[3]},${BB[2]}`;
 $("enlace").href = API;
+// Se entra cuando el mapa ya cargó y el jugador ya tocó JUGAR, en el orden que sea
+let mapaCargado = false,
+  quiereEntrar = false;
+function mapaListo() {
+  mapaCargado = true;
+  $("carga").style.display = "none";
+  if (quiereEntrar === "jugar") empezar();
+  else if (quiereEntrar) $("inicio").style.display = "grid";
+}
+$("entrar").onclick = () => {
+  if (quiereEntrar) return;
+  $("entrar").blur();
+  son.iniciar(); // el navegador solo permite el sonido después de un toque
+  // La primera vez entra directo; si ya hay misiones desbloqueadas, deja elegir
+  quiereEntrar = desbloqueada ? "elegir" : "jugar";
+  portada.ocultar();
+  if (mapaCargado) mapaListo();
+};
+try {
+  if (sessionStorage.getItem("culiacan_directo")) quiereEntrar = "elegir";
+  sessionStorage.removeItem("culiacan_directo");
+} catch (e) {}
+if (!quiereEntrar) portada.mostrar();
 async function bajar() {
   $("estado").textContent = "Cargando el mapa…";
   $("manual").hidden = true;
@@ -1639,6 +1664,7 @@ async function bajar() {
       if (!r.ok) throw Error(r.status);
       armar(leer(await r.text()));
       await edificiosLocales();
+      mapaListo();
       return;
     } catch (e) {
       console.warn(e);
@@ -1703,6 +1729,7 @@ $("archivo").onchange = async (e) => {
   try {
     armar(leer(await e.target.files[0].text()));
     await edificiosLocales();
+    mapaListo();
   } catch (x) {
     $("estado").textContent = "No pude leer ese archivo: " + x.message;
   }

@@ -5,9 +5,20 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Zombis en Culiacán</title>
     <!-- Al cambiar estilos o código, sube el número de ?v= para que el navegador no use la copia vieja -->
-    <link rel="stylesheet" href="css/estilos.css?v=20" />
+    <link rel="stylesheet" href="css/estilos.css?v=22" />
   </head>
   <body>
+    <div id="portada" hidden>
+      <canvas id="escena" aria-hidden="true"></canvas>
+      <div id="menu">
+        <!-- Solo en computadora: .pc se oculta en pantallas táctiles -->
+        <p id="encelular" class="pc"><b>Hecho para jugarse en celular</b>Ábrelo en tu teléfono para jugarlo como debe ser</p>
+        <button id="entrar" aria-label="Jugar"><canvas></canvas></button>
+        <!-- Se mostrará cuando exista el minijuego para aprender -->
+        <button id="aprender" aria-label="Aprender" hidden><canvas></canvas></button>
+      </div>
+      <p id="autor">Creado por Paul Millan</p>
+    </div>
     <canvas id="c"></canvas>
     <div class="p" id="hud">
       <b id="calle">Centro de Culiacán</b>
@@ -19,10 +30,6 @@
       <div>
         <h1>Zombis en Culiacán</h1>
         <p id="texto"></p>
-        <p>
-          <span class="pc">Flechas o WASD para caminar · Espacio para disparar · Shift para correr</span>
-          <span class="movil">🕹️ Gira hacia donde empujes<br />🔵 Mantén Correr para avanzar hacia donde miras<br />🔴 Dispara · Los botiquines te curan</span>
-        </p>
         <button id="siguiente" hidden>Siguiente misión</button>
         <button id="jugar">¡Jugar!</button>
         <div id="misiones"></div>
@@ -41,6 +48,10 @@
     <div id="pausa" hidden>
       <div>
         <h2>Pausa</h2>
+        <p>
+          <span class="pc">Flechas o WASD para caminar · Espacio para disparar · Shift para correr</span>
+          <span class="movil">🕹️ Gira hacia donde empujes<br />🔵 Mantén Correr para avanzar hacia donde miras<br />🔴 Dispara · Los botiquines te curan</span>
+        </p>
         <p>
           <span class="pc">Haz clic o presiona P para continuar</span>
           <span class="movil">Toca la pantalla para continuar</span>
@@ -69,7 +80,8 @@
         <button id="disparo">Disparar</button>
       </div>
     </div>
-    <script src="js/sonido.js?v=20"></script>
-    <script src="js/juego.js?v=20"></script>
+    <script src="js/sonido.js?v=22"></script>
+    <script src="js/portada.js?v=22"></script>
+    <script src="js/juego.js?v=22"></script>
   </body>
 </html>

@@ -301,3 +301,97 @@ button {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Portada */
+#portada {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  background: #070d14;
+  transition: opacity 0.45s;
+}
+#portada[hidden],
+#menu button[hidden] {
+  display: none;
+}
+#portada.fuera {
+  opacity: 0;
+  pointer-events: none;
+}
+#escena {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#menu {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(3.5vh, env(safe-area-inset-bottom)) + 26px);
+  transform: translateX(-50%);
+  width: min(80vw, 340px);
+  display: grid;
+  gap: 12px;
+}
+#menu button {
+  margin: 0;
+  padding: 0;
+  height: clamp(50px, 8.4vh, 72px);
+  background: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.08s;
+}
+#menu canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+#menu button:hover {
+  filter: brightness(1.12);
+}
+#menu button:active {
+  transform: translateY(3px) scale(0.985);
+}
+#menu button:focus-visible {
+  outline: 3px solid #fff3cf;
+  outline-offset: 4px;
+}
+#autor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(1.6vh, env(safe-area-inset-bottom));
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #c9b98f;
+}
+@media (orientation: landscape) {
+  #menu {
+    left: 5vw;
+    transform: none;
+    width: min(42vw, 420px);
+  }
+  #autor {
+    left: 5vw;
+    text-align: left;
+  }
+}
+
+/* Aviso de la portada para quien entra desde una computadora */
+#encelular {
+  margin: 0;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #fff0c9;
+  background: #070d14cc;
+}
+#encelular b {
+  display: block;
+  font-size: 17px;
+  color: #fca311;
+}

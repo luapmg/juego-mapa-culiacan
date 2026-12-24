@@ -436,7 +436,7 @@ const amigo = (() => {
         dibujaFlecha(visto, suRopa().senal, 0.44);
       }
       // Debajo del marcador de la misión
-      const b = seFue ? "Tu amigo salió" : juntos ? `Amigo · ${dueto.ping} ms` : "Reconectando…";
+      const b = seFue ? "Tu amigo salió" : juntos ? `Amigo · ${dueto.ping} ms${dueto.ruta === "servidor" ? " · por servidor" : ""}` : "Reconectando…";
       g.font = "700 12px system-ui";
       g.textAlign = "left";
       g.textBaseline = "middle";

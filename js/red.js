@@ -3,8 +3,22 @@
    Ahí solo se cruzan los datos para conectarse, cifrados con la clave que va en el enlace */
 const dueto = (() => {
   const SERVICIOS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt"],
-    // Le dicen a cada celular cuál es su dirección en internet
-    ICE = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }],
+    ICE = [
+      // STUN: le dicen a cada celular cuál es su dirección en internet
+      { urls: ["stun:stun.l.google.com:19302", "stun:stun.relay.metered.ca:80"] },
+      // TURN: pasa los mensajes cuando la red no deja que se unan directo (común con datos móviles).
+      // El navegador prefiere la conexión directa y solo usa esta si hace falta
+      {
+        urls: [
+          "turn:global.relay.metered.ca:80",
+          "turn:global.relay.metered.ca:80?transport=tcp",
+          "turn:global.relay.metered.ca:443",
+          "turns:global.relay.metered.ca:443?transport=tcp",
+        ],
+        username: "3ffdf2547cf4aa811cdc3f7a",
+        credential: "EqiYPbVo4gSn4vac",
+      },
+    ],
     SILENCIO = 5000, // sin noticias por este tiempo (ms), se da por perdida la conexión
     INTENTO = 15000; // lo que se espera antes de empezar de nuevo
   const texto = new TextEncoder(),
@@ -122,9 +136,9 @@ const dueto = (() => {
   const rutas = (pc) =>
     new Promise((ok) => {
       let fin = setTimeout(ok, 2500);
-      // Con la ruta de internet ya basta; no espera a un servicio lento
+      // La ruta por el servidor TURN es la última en llegar: con ella ya están todas
       pc.addEventListener("icecandidate", (e) => {
-        if (!e.candidate || e.candidate.type !== "srflx") return;
+        if (!e.candidate || e.candidate.type !== "relay") return;
         clearTimeout(fin);
         fin = setTimeout(ok, 250);
       });
@@ -171,7 +185,8 @@ const dueto = (() => {
       for (const d of datos.values())
         if (d.type === "candidate-pair" && d.nominated && d.state === "succeeded") {
           const local = datos.get(d.localCandidateId), otro = datos.get(d.remoteCandidateId);
-          tipo = local && otro && local.candidateType === "host" && otro.candidateType === "host" ? "misma red" : "internet";
+          if (!local || !otro) continue;
+          tipo = local.candidateType === "relay" || otro.candidateType === "relay" ? "servidor" : local.candidateType === "host" && otro.candidateType === "host" ? "misma red" : "internet";
         }
     } catch (e) {}
   }
@@ -229,6 +244,7 @@ const dueto = (() => {
     const ahora = performance.now();
     if (estado === "juntos") {
       if (con && con.canal && con.canal.readyState === "open") con.canal.send(JSON.stringify({ eco: ahora }));
+      if (con) verRuta(con); // puede cambiar a media partida
       if (ahora - ultimo < SILENCIO) return;
       cambia("perdido");
       if (!anfitrion) proponer();

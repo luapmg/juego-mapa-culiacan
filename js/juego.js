@@ -481,7 +481,9 @@ const VIDA_VERDE = 3, // tiros que aguanta cada tipo
   ESPERA_SALTO = 0.4, // segundos agazapado antes de saltar: tu tiempo para esquivarlo
   RADIO_SEGURO = 45, // tamaño del círculo de cada lugar
   BOTIQUINES_SUELTOS = 1, // además de uno cerca de cada lugar
-  CURA_BOTIQUIN = 40;
+  CURA_BOTIQUIN = 40,
+  // Cuando juegan dos: cuántas veces más zombis en las calles y en los lugares, y más vida del jefe
+  PARA_DOS = { sueltos: 2, lugares: 1.25, jefe: 1.5, separacion: 15 };
 let zonas = [];
 // Dos zonas con el mismo nombre cuentan como un solo lugar
 const nombresDe = (l) => [...new Set(l.map((z) => z.nombre))];
@@ -495,6 +497,7 @@ function sembrarZombis() {
   zonas = [];
   if (!CON_ZOMBIS) return;
   zonas = hacerZonas();
+  const dos = amigo.contigo;
   const aparte = red.filter((p) => Math.hypot(p.x - yo.x, p.y - yo.y) > DISTANCIA_ALERTA + 15); // que no te vean al empezar
   for (const zona of zonas)
     // En las calles más cercanas al lugar
@@ -504,15 +507,15 @@ function sembrarZombis() {
         .sort((a, b) => a.d - b.d)
         .slice(0, 60)
         .map((c) => c.p),
-      zona.zombis,
+      Math.round(zona.zombis * (dos ? PARA_DOS.lugares : 1)),
       9,
       zona,
     );
   // Los sueltos van en el resto de las calles, separados para que salgan de uno en uno
   repartir(
     aparte.filter((p) => zonas.every((l) => Math.hypot(p.x - l.x, p.y - l.y) > RADIO_SEGURO + 25)),
-    MISION.sueltos,
-    25,
+    MISION.sueltos * (dos ? PARA_DOS.sueltos : 1),
+    dos ? PARA_DOS.separacion : 25,
     null,
   );
   aviso("Libera " + nombresDe(zonas).join(" y ") + ". ¡Sigue la flecha!");

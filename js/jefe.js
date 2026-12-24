@@ -13,11 +13,12 @@ let jefe = null;
 function sacarJefe() {
   const lejos = ([x, y]) => Math.hypot(x - yo.x, y - yo.y),
     [x, y] = MISION.jefe.filter((p) => libre(...p)).sort((a, b) => lejos(b) - lejos(a))[0];
-  naceJefe(x, y);
-  amigo.avisaJefe(x, y);
+  const aguanta = VIDA_JEFE * (amigo.contigo ? PARA_DOS.jefe : 1);
+  naceJefe(x, y, aguanta);
+  amigo.avisaJefe(x, y, aguanta);
 }
-function naceJefe(x, y, vida = VIDA_JEFE) {
-  jefe = { n: 999, x, y, tipo: "jefe", vida, a: 0, alerta: true, estado: "anda", crono: 0, radio: 7 };
+function naceJefe(x, y, vida, entera = vida) {
+  jefe = { n: 999, x, y, tipo: "jefe", vida, entera, a: 0, alerta: true, estado: "anda", crono: 0, radio: 7 };
   zombis.push(jefe);
   alInicio++;
   son("rugido");
@@ -80,7 +81,7 @@ function latigazo(z) {
   if (d < 5 || (d < ALCANCE_JEFE && Math.abs(Math.atan2(Math.sin(b), Math.cos(b))) < ANCHO_JEFE && aLaVista(z))) lastimar(DANO_JEFE);
 }
 function moverJefe(z, d, dt) {
-  const furia = 1 - z.vida / VIDA_JEFE;
+  const furia = 1 - z.vida / z.entera;
   z.crono += dt;
   if (z.estado === "anda") {
     if (d < ALCANCE_JEFE * 0.68 && aLaVista(z)) {
@@ -183,7 +184,7 @@ function dibujaJefe(z, x, y) {
 function dibujaVidaJefe() {
   if (!jugando || !jefe || jefe.vida <= 0) return;
   const ancho = Math.min(230, W - 170),
-    parte = jefe.vida / VIDA_JEFE;
+    parte = jefe.vida / jefe.entera;
   g.fillStyle = "#14213dd9";
   g.fillRect(8, 8, ancho, 44);
   g.font = "700 13px system-ui";

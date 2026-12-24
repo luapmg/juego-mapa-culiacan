@@ -107,7 +107,7 @@ const amigo = (() => {
       zombis: zombis.filter((z) => z !== jefe).map((z) => [z.n, +z.x.toFixed(1), +z.y.toFixed(1), +z.a.toFixed(2), TIPOS.indexOf(z.tipo), z.vida, zonas.indexOf(z.zona), z.alerta ? 1 : 0]),
       libres: zonas.map((l) => l.libre),
       botiquines,
-      jefe: jefe && [jefe.x, jefe.y, jefe.vida],
+      jefe: jefe && [jefe.x, jefe.y, jefe.vida, jefe.entera],
     });
   }
   function recibeTodo(m) {
@@ -229,7 +229,7 @@ const amigo = (() => {
       acidos.push(m.a);
       son("escupe", m.a.x - yo.x, m.a.y - yo.y);
     } else if (m.e === "jefe") {
-      naceJefe(m.x, m.y);
+      naceJefe(m.x, m.y, m.vida);
       alInicio++;
       son("rugido");
       proximoGrunido = reloj + 4;
@@ -354,6 +354,9 @@ const amigo = (() => {
     get invitado() {
       return invitadoEs();
     },
+    get contigo() {
+      return contigo();
+    },
     get enPie() {
       return enPie();
     },
@@ -372,7 +375,7 @@ const amigo = (() => {
     avisaGolpe: (z) => seguro({ e: "golpe", n: z.n, k: partida }),
     avisaMuerte: (z) => seguro({ e: "muerte", n: z.n }),
     avisaAcido: (a) => seguro({ e: "acido", a: { ...a } }),
-    avisaJefe: (x, y) => seguro({ e: "jefe", x, y }),
+    avisaJefe: (x, y, vida) => seguro({ e: "jefe", x, y, vida }),
     avisaFin: (gano) => dueto.anfitrion && seguro({ e: "fin", gano: !!gano, k: partida, puntos, tiempo }),
     recogi: (b) => seguro({ e: "botiquin", n: b.n }),
     dispare: (a) => entro && dueto.enviar({ e: "tiro", t: Math.round(performance.now()), x: +yo.x.toFixed(1), y: +yo.y.toFixed(1), a: +a.toFixed(3) }),

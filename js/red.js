@@ -140,10 +140,13 @@ const dueto = (() => {
     con = null;
     c.pc.close();
   }
+  /* Dos canales: el rápido lleva posiciones y no espera a las que se pierden;
+     el seguro lleva lo que tiene que llegar siempre, y en orden */
+  const abierto = (canal) => canal && canal.readyState === "open";
   function usarCanal(c, canal) {
-    c.canal = canal;
+    c[canal.label === "seguro" ? "seguro" : "canal"] = canal;
     canal.onopen = () => {
-      if (con !== c) return;
+      if (con !== c || !abierto(c.canal) || !abierto(c.seguro)) return; // hacen falta los dos
       ultimo = performance.now();
       cambia("juntos");
       verRuta(c);
@@ -178,6 +181,7 @@ const dueto = (() => {
     empezo = performance.now();
     const c = (con = { pc: new RTCPeerConnection({ iceServers: ICE }), n: clave(8) });
     usarCanal(c, c.pc.createDataChannel("juego", { ordered: false, maxRetransmits: 0 }));
+    usarCanal(c, c.pc.createDataChannel("seguro"));
     await c.pc.setLocalDescription(await c.pc.createOffer());
     await rutas(c.pc);
     if (con !== c) return;
@@ -261,8 +265,9 @@ const dueto = (() => {
     abrir,
     alCambiar() {},
     alRecibir() {},
-    enviar(o) {
-      if (estado === "juntos" && con && con.canal.readyState === "open") con.canal.send(JSON.stringify(o));
+    enviar(o, seguro) {
+      const canal = estado === "juntos" && con && (seguro ? con.seguro : con.canal);
+      if (abierto(canal)) canal.send(JSON.stringify(o));
     },
     cerrar() {
       clearInterval(reloj);

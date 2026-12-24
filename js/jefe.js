@@ -13,7 +13,11 @@ let jefe = null;
 function sacarJefe() {
   const lejos = ([x, y]) => Math.hypot(x - yo.x, y - yo.y),
     [x, y] = MISION.jefe.filter((p) => libre(...p)).sort((a, b) => lejos(b) - lejos(a))[0];
-  jefe = { x, y, tipo: "jefe", vida: VIDA_JEFE, a: 0, alerta: true, estado: "anda", crono: 0, radio: 7 };
+  naceJefe(x, y);
+  amigo.avisaJefe(x, y);
+}
+function naceJefe(x, y, vida = VIDA_JEFE) {
+  jefe = { n: 999, x, y, tipo: "jefe", vida, a: 0, alerta: true, estado: "anda", crono: 0, radio: 7 };
   zombis.push(jefe);
   alInicio++;
   son("rugido");
@@ -30,7 +34,7 @@ function caminoJefe(z) {
   cuadros ??= new Int8Array(n * n);
   const pasa = (c) => (cuadros[c] ||= libre(...lugar(c)) ? 1 : 2) === 1,
     fin = ind(z.x) * n + ind(z.y),
-    ini = ind(yo.x) * n + ind(yo.y),
+    ini = ind(presa.x) * n + ind(presa.y),
     // Se busca desde ti hacia el jefe: cada cuadro recuerda cuál sigue para llegar
     sigue = new Int32Array(n * n).fill(-1),
     cola = [ini];
@@ -68,6 +72,13 @@ function perseguir(z, v, dt) {
   z.a = Math.atan2(z.camino[0][1] - z.y, z.camino[0][0] - z.x);
   avanzar(z, z.a, v, dt);
 }
+// ¿Te alcanzó el golpe? Con un amigo, cada celular revisa al suyo
+function latigazo(z) {
+  presa = yo;
+  const d = Math.hypot(yo.x - z.x, yo.y - z.y),
+    b = Math.atan2(yo.y - z.y, yo.x - z.x) - z.rumbo;
+  if (d < 5 || (d < ALCANCE_JEFE && Math.abs(Math.atan2(Math.sin(b), Math.cos(b))) < ANCHO_JEFE && aLaVista(z))) lastimar(DANO_JEFE);
+}
 function moverJefe(z, d, dt) {
   const furia = 1 - z.vida / VIDA_JEFE;
   z.crono += dt;
@@ -89,8 +100,7 @@ function moverJefe(z, d, dt) {
     if (z.crono > 0.8 - 0.2 * furia) {
       Object.assign(z, { estado: "golpea", crono: 0 });
       if (SONIDOS_ATAQUE) son("latigazo", z.x - yo.x, z.y - yo.y);
-      const b = Math.atan2(yo.y - z.y, yo.x - z.x) - z.rumbo;
-      if (d < 5 || (d < ALCANCE_JEFE && Math.abs(Math.atan2(Math.sin(b), Math.cos(b))) < ANCHO_JEFE && aLaVista(z))) lastimar(DANO_JEFE);
+      latigazo(z);
     }
   } else if (z.estado === "junta") {
     // Los tentáculos se encienden de verde: busca dónde cubrirte
@@ -114,7 +124,7 @@ function lanzarAcido(z) {
     const a = z.a + i * lado * 0.24,
       dx = Math.cos(a),
       dy = Math.sin(a);
-    acidos.push({ x: z.x + dx * 9, y: z.y + dy * 9, dx, dy, t: (ALCANCE_ACIDO * 1.3) / VELOCIDAD_ACIDO, dano: ACIDO_JEFE.dano, radio: ACIDO_JEFE.radio });
+    echarAcido({ x: z.x + dx * 9, y: z.y + dy * 9, dx, dy, t: (ALCANCE_ACIDO * 1.3) / VELOCIDAD_ACIDO, dano: ACIDO_JEFE.dano, radio: ACIDO_JEFE.radio });
   }
 }
 function dibujaJefe(z, x, y) {

@@ -86,6 +86,7 @@ const NUMERO = amigo.mision !== null
 // Cambiar de misión carga la página de nuevo, con el otro mapa
 function irAMision(n) {
   guarda("culiacan_mision", n);
+  if (amigo.juntos) return amigo.pasarA(n);
   try {
     sessionStorage.setItem("culiacan_directo", 1); // al volver, sin pasar por la portada
   } catch (e) {}
@@ -485,13 +486,15 @@ let zonas = [];
 // Dos zonas con el mismo nombre cuentan como un solo lugar
 const nombresDe = (l) => [...new Set(l.map((z) => z.nombre))];
 const liberadas = () => nombresDe(zonas).filter((n) => zonas.every((l) => l.nombre !== n || l.libre)).length;
-function sembrarZombis() {
-  zonas = [];
-  if (!CON_ZOMBIS || amigo.juntos) return;
-  zonas = MISION.lugares.map((l) => {
+const hacerZonas = () =>
+  MISION.lugares.map((l) => {
     const [x, y] = xy(l.lat, l.lon);
     return { ...l, x, y, libre: false };
   });
+function sembrarZombis() {
+  zonas = [];
+  if (!CON_ZOMBIS) return;
+  zonas = hacerZonas();
   const aparte = red.filter((p) => Math.hypot(p.x - yo.x, p.y - yo.y) > DISTANCIA_ALERTA + 15); // que no te vean al empezar
   for (const zona of zonas)
     // En las calles más cercanas al lugar
@@ -521,7 +524,7 @@ function repartir(puntos, cuantos, separacion, zona) {
     const lugar = quedan.findIndex((p) => zombis.every((z) => Math.hypot(p.x - z.x, p.y - z.y) > separacion)),
       [p] = quedan.splice(Math.max(0, lugar), 1),
       a = Math.random() * Math.PI * 2,
-      z = { x: p.x, y: p.y, v: 9 + Math.random() * 3, vida: VIDA_VERDE, a, alerta: false, zona };
+      z = { n: zombis.length, x: p.x, y: p.y, v: 9 + Math.random() * 3, vida: VIDA_VERDE, a, alerta: false, zona };
     // Los brincadores son los más rápidos y los que más aguantan
     if (i % 3 === 0) Object.assign(z, { tipo: "brincador", vida: VIDA_BRINCADOR, estado: "corre", crono: 0 });
     else if (i % 6 === 1) Object.assign(z, { tipo: "escupidor", v: 8, vida: VIDA_ESCUPIDOR, estado: "anda", crono: 1 });
@@ -532,7 +535,6 @@ function repartir(puntos, cuantos, separacion, zona) {
 let botiquines = [];
 function sembrarBotiquines() {
   botiquines = [];
-  if (amigo.juntos) return;
   const pon = (puntos) => {
     // Separados entre sí, y no donde empiezas
     const p = azar(
@@ -543,7 +545,7 @@ function sembrarBotiquines() {
           botiquines.every((b) => Math.hypot(b.x - p.x, b.y - p.y) > 40),
       ),
     );
-    if (p) botiquines.push({ x: p.x, y: p.y });
+    if (p) botiquines.push({ n: botiquines.length, x: p.x, y: p.y });
   };
   for (const l of zonas) pon(red.filter((p) => Math.hypot(p.x - l.x, p.y - l.y) < 70));
   for (let i = 0; i < BOTIQUINES_SUELTOS; i++) pon(red);
@@ -553,6 +555,7 @@ function recogerBotiquines() {
   const b = botiquines.find((b) => Math.hypot(b.x - yo.x, b.y - yo.y) < 4);
   if (!b) return;
   botiquines.splice(botiquines.indexOf(b), 1);
+  amigo.recogi(b);
   const antes = vida;
   vida = Math.min(100, vida + CURA_BOTIQUIN);
   son("cura");
@@ -631,11 +634,11 @@ function dibujaObjetivo() {
   g.fillText(lineas[1], 18, 39);
   if (meta) dibujaFlecha(meta);
 }
-function dibujaFlecha(meta, color = "#ffee32") {
+function dibujaFlecha(meta, color = "#ffee32", orilla = 0.34) {
   const [x, y] = px(meta.x, meta.y);
   if (x > 30 && x < W - 30 && y > 30 && y < H - 30) return; // ya se ve en pantalla
   const a = Math.atan2(y - H / 2, x - W / 2),
-    r = Math.min(W, H) * 0.34;
+    r = Math.min(W, H) * orilla;
   g.save();
   g.translate(W / 2 + Math.cos(a) * r, H / 2 + Math.sin(a) * r);
   g.rotate(a);
@@ -689,17 +692,23 @@ function moverEscupidor(z, d, dt) {
       Object.assign(z, { estado: "escupe", crono: 0 });
       const dx = Math.cos(z.a),
         dy = Math.sin(z.a);
-      acidos.push({ x: z.x + dx * 2, y: z.y + dy * 2, dx, dy, t: (ALCANCE_ACIDO * 1.3) / VELOCIDAD_ACIDO });
+      echarAcido({ x: z.x + dx * 2, y: z.y + dy * 2, dx, dy, t: (ALCANCE_ACIDO * 1.3) / VELOCIDAD_ACIDO });
       son("escupe", z.x - yo.x, z.y - yo.y);
     }
   } else if (z.crono > 0.35) Object.assign(z, { estado: "anda", crono: 0 });
+}
+function echarAcido(a) {
+  acidos.push(a);
+  amigo.avisaAcido(a);
 }
 function moverAcidos(dt) {
   for (const a of acidos) {
     a.x += a.dx * VELOCIDAD_ACIDO * dt;
     a.y += a.dy * VELOCIDAD_ACIDO * dt;
     a.t -= dt;
-    if (Math.hypot(a.x - yo.x, a.y - yo.y) < (a.radio || 1.9)) {
+    const toca = (p) => p && Math.hypot(a.x - p.x, a.y - p.y) < (a.radio || 1.9);
+    if (amigo.enPie && toca(amigo.donde)) a.t = 0; // su celular le quita la vida
+    else if (vida > 0 && toca(yo)) {
       lastimar(a.dano || DANO_ACIDO);
       a.t = 0;
     } else if (!libre(a.x, a.y)) a.t = 0; // los edificios te cubren
@@ -709,16 +718,19 @@ function moverAcidos(dt) {
 }
 // Después de cada golpe hay un respiro en el que nada te hace daño
 function lastimar(cuanto) {
-  if (herido > 0) return;
+  if (herido > 0 || vida <= 0) return;
   herido = 0.8;
   vida -= cuanto;
   son("dano");
+  if (vida <= 0 && amigo.enPie) aviso("¡Te derribaron! Tu amigo puede levantarte");
 }
-// ¿Hay línea libre de edificios entre el zombi y tú?
+// A quién persigue el zombi que se está moviendo: a ti, o a tu amigo si le queda más cerca
+let presa = yo;
+// ¿Hay línea libre de edificios entre el zombi y su presa?
 function aLaVista(z) {
-  const d = Math.hypot(yo.x - z.x, yo.y - z.y);
+  const d = Math.hypot(presa.x - z.x, presa.y - z.y);
   for (let m = 1.5; m < d; m += 1.5)
-    if (!libre(z.x + ((yo.x - z.x) * m) / d, z.y + ((yo.y - z.y) * m) / d)) return false;
+    if (!libre(z.x + ((presa.x - z.x) * m) / d, z.y + ((presa.y - z.y) * m) / d)) return false;
   return true;
 }
 function avanzar(z, angulo, v, dt) {
@@ -728,11 +740,12 @@ function avanzar(z, angulo, v, dt) {
   if (libre(z.x, ny)) z.y = ny;
 }
 function disparar(angulo) {
-  if (!jugando || recarga > 0) return;
+  if (!jugando || recarga > 0 || vida <= 0) return;
   mira = angulo;
   recarga = 0.22;
   balas.push({ x: yo.x, y: yo.y, dx: Math.cos(angulo), dy: Math.sin(angulo), t: ALCANCE_BALA / VELOCIDAD_BALA });
   son("disparo");
+  amigo.dispare(angulo);
 }
 // Ayuda para el celular: corrige el tiro si hay un zombi casi en la mira. Con 0 se apaga
 const AYUDA_GRADOS = 25,
@@ -765,9 +778,11 @@ function empezar() {
   dedo = raton = null;
   $("pausar").hidden = false;
   irAlInicio();
+  if (amigo.invitado) return amigo.sembrar(); // los mismos zombis que tu amigo
   sembrarZombis();
   alInicio = zombis.length;
   sembrarBotiquines();
+  amigo.anunciar(true);
 }
 let pausado = false,
   pausadoDesde = 0;
@@ -808,12 +823,12 @@ function presentar() {
 function resultados(gano, esRecord) {
   const ultima = NUMERO + 1 === MISIONES.length,
     faltan = zonas.filter((l) => !l.libre),
-    marca = esRecord ? " ¡Nuevo récord de puntos!" : ` Tu récord: ${record} puntos.`;
-  escenas.mostrar({
+    marca = amigo.juntos ? "" : esRecord ? " ¡Nuevo récord de puntos!" : ` Tu récord: ${record} puntos.`;
+  const pantalla = {
     tipo: gano ? "logro" : "derrota",
     escena: NUMERO,
     titulo: "MISIÓN " + (NUMERO + 1),
-    segundo: gano ? "CUMPLIDA" : "TE ALCANZARON",
+    segundo: gano ? "CUMPLIDA" : amigo.juntos ? "LOS ALCANZARON" : "TE ALCANZARON",
     datos: [
       ["ZOMBIS", alInicio - zombis.length],
       ["TIEMPO", Math.round(tiempo), true],
@@ -821,14 +836,17 @@ function resultados(gano, esRecord) {
     ],
     historia: gano
       ? `${mayuscula(juntos(MISION.lugares))} ${nombresDe(MISION.lugares).length > 1 ? "están" : "está"} a salvo.${ultima ? " ¡Completaste todas las misiones!" : ""}${marca}`
-      : `Te faltó ${jefe ? "derrotar al jefe" : "liberar " + juntos(faltan)}.${marca}`,
+      : `${amigo.juntos ? "Les" : "Te"} faltó ${jefe ? "derrotar al jefe" : "liberar " + juntos(faltan)}.${marca}`,
     boton: !gano ? "REINTENTAR" : ultima ? "REPETIR" : "CONTINUAR",
     accion: gano && !ultima ? () => irAMision(NUMERO + 1) : iniciar,
     otro: gano && !ultima ? { texto: "Repetir esta misión", accion: iniciar } : { texto: "Volver a la portada", accion: volverALaPortada },
-  });
+  };
+  escenas.mostrar(amigo.juntos ? amigo.ajustaFinal(pantalla) : pantalla);
 }
 function termina(gano) {
+  if (!jugando) return;
   jugando = false;
+  amigo.avisaFin(gano);
   $("pausar").hidden = true;
   // Si cayó el jefe, primero se oye cómo muere y luego la victoria
   const cayoJefe = gano && jefe;
@@ -836,7 +854,7 @@ function termina(gano) {
   else son(gano ? "victoria" : "derrota");
   son.fondo(0, true);
   dedo = raton = null;
-  const esRecord = puntos > record;
+  const esRecord = !amigo.juntos && puntos > record; // los puntos de dos no cuentan para tu récord
   if (esRecord) {
     record = puntos;
     guarda("culiacan_record_mision" + (NUMERO + 1), record);
@@ -844,7 +862,30 @@ function termina(gano) {
   if (gano && NUMERO + 1 < MISIONES.length && desbloqueada <= NUMERO)
     guarda("culiacan_desbloqueada", (desbloqueada = NUMERO + 1));
   // Un momento para ver el final antes de los resultados
-  setTimeout(() => resultados(gano, esRecord), cayoJefe ? 1900 : 1100);
+  setTimeout(() => jugando || amigo.solo || resultados(gano, esRecord), cayoJefe ? 1900 : 1100);
+}
+// Un tiro le dio a un zombi. Los del invitado también cuentan: su celular avisa al de quien invitó
+function golpear(z) {
+  z.golpeado = reloj;
+  if (amigo.invitado) {
+    amigo.avisaGolpe(z);
+    if (z === jefe && z.vida <= 1) return son("golpe", z.x - yo.x, z.y - yo.y); // su muerte la confirma el otro celular
+  } else for (const o of zombis) if (Math.hypot(o.x - z.x, o.y - z.y) < DISTANCIA_AVISO) o.alerta = true;
+  if (--z.vida <= 0) cae(z);
+  else son("golpe", z.x - yo.x, z.y - yo.y);
+}
+function cae(z) {
+  z.vida = 0;
+  if (!amigo.invitado) {
+    puntos += z === jefe ? 200 : 10;
+    amigo.avisaMuerte(z);
+  }
+  if (z === jefe) {
+    z.golpeado = reloj;
+    z.estado = "muere";
+    son("jefeMuere");
+  } else son("muere", z.x - yo.x, z.y - yo.y);
+  chispas.push({ x: z.x, y: z.y, t: reloj });
 }
 function mover(dt) {
   reloj += dt;
@@ -862,26 +903,19 @@ function mover(dt) {
       const z = zombis.find((z) => z.vida > 0 && Math.hypot(z.x - b.x, z.y - b.y) < (z.radio || 2.2));
       if (z) {
         b.t = 0;
-        for (const o of zombis) if (Math.hypot(o.x - z.x, o.y - z.y) < DISTANCIA_AVISO) o.alerta = true;
-        z.golpeado = reloj;
-        if (--z.vida <= 0) {
-          puntos += z === jefe ? 200 : 10;
-          if (z === jefe) {
-            z.estado = "muere";
-            son("jefeMuere");
-          }
-          else son("muere", z.x - yo.x, z.y - yo.y);
-          chispas.push({ x: z.x, y: z.y, t: reloj });
-        } else son("golpe", z.x - yo.x, z.y - yo.y);
+        if (!b.ajena) golpear(z);
       } else if (!libre(b.x, b.y)) b.t = 0;
     }
     b.t -= dt;
   }
   balas = balas.filter((b) => b.t > 0);
   zombis = zombis.filter((z) => z.vida > 0);
-  for (const z of zombis) {
-    const dx = yo.x - z.x,
-      dy = yo.y - z.y,
+  // El invitado solo revisa si lo tocan: el celular de su amigo es el que mueve a los zombis
+  if (amigo.invitado) for (const z of zombis) if (z.alerta && z !== jefe && Math.hypot(yo.x - z.x, yo.y - z.y) < 2.6) lastimar(15);
+  for (const z of amigo.invitado ? [] : zombis) {
+    presa = amigo.presaDe(z);
+    const dx = presa.x - z.x,
+      dy = presa.y - z.y,
       d = Math.hypot(dx, dy) || 1;
     // Se quedan en su lugar hasta que te acercas o les disparas
     z.alerta ||= d < DISTANCIA_ALERTA + (z.tipo ? 10 : 0); // brincadores y escupidores huelen de más lejos
@@ -892,7 +926,7 @@ function mover(dt) {
       continue;
     }
     if (d < 2.6) {
-      lastimar(15);
+      if (presa === yo) lastimar(15);
       continue;
     }
     if (z.tipo === "brincador") moverBrincador(z, d, dt);
@@ -912,11 +946,14 @@ function mover(dt) {
     if (lejos(z) < 90) son(z === jefe ? "jefeGrune" : "grunido", z.x - yo.x, z.y - yo.y);
     proximoGrunido = reloj + (z === jefe ? 4 : 0.8) + Math.random() * 1.2;
   }
-  if (vida <= 0) termina();
-  else {
+  // Con un amigo de pie todavía hay esperanza: puede levantarte
+  if (vida <= 0 && !amigo.enPie) {
+    if (!amigo.invitado) termina();
+  } else {
     revisarZonas();
+    if (amigo.invitado) return; // el final lo decide el celular de quien invitó
     // Sin zombis (modo de prueba), el jefe sale al acercarte al templo
-    const despejado = zonas.length ? zonas.every((l) => l.libre) : MISION.jefe && !amigo.juntos && (jefe || Math.hypot(yo.x, yo.y) < 50);
+    const despejado = zonas.length ? zonas.every((l) => l.libre) : MISION.jefe && (jefe || Math.hypot(yo.x, yo.y) < 50);
     if (despejado) {
       if (MISION.jefe && !jefe) sacarJefe();
       else if (!jefe || jefe.vida <= 0) termina(true);
@@ -1411,7 +1448,7 @@ function dibuja() {
     const [x, y] = px(x0, y0);
     if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue;
     // Los árboles se transparentan para no tapar al personaje ni a los zombis
-    const tapa = [yo, ...zombis].some((p) => Math.hypot(p.x - x0, p.y - y0) < r + 4);
+    const tapa = [yo, amigo.donde || yo, ...zombis].some((p) => Math.hypot(p.x - x0, p.y - y0) < r + 4);
     g.globalAlpha = tapa ? 0.4 : 1;
     if (tipo) palmera(x, y, r * E);
     else arbol(x, y, r * E * 0.8);
@@ -1557,8 +1594,8 @@ function paso(t) {
   const dt = Math.min((t - antes) / 1000, 0.05);
   antes = t;
   if (!listo || portada.visible || escenas.visible) return; // esas pantallas tapan el mapa
-  amigo.turno();
-  if (pausado) return dibuja(); // se sigue dibujando por si giran el celular
+  amigo.turno(dt);
+  if (pausado || amigo.detenido) return dibuja(); // se sigue dibujando por si giran el celular
   mover(dt);
   // Teclado: un toque solo gira; al mantener, camina girando suavemente. El celular usa la palanca
   let dx = 0,
@@ -1586,7 +1623,7 @@ function paso(t) {
     dx = Math.cos(mira);
     dy = Math.sin(mira);
   }
-  if (!jugando) dx = dy = 0;
+  if (!jugando || (vida <= 0 && amigo.juntos)) dx = dy = 0;
   const l = Math.hypot(dx, dy);
   if (l) {
     andar += dt * (teclas.shift ? 22 : 14);

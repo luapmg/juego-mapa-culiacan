@@ -793,6 +793,7 @@ function empezar() {
   acidos = [];
   dedo = raton = null;
   reiniciarBombas();
+  soltarBotones();
   $("pausar").hidden = false;
   irAlInicio();
   if (amigo.invitado) return amigo.sembrar(); // los mismos zombis que tu amigo
@@ -1652,6 +1653,7 @@ function paso(t) {
       dy = palanca.y;
     } else if (jugando) mira = Math.atan2(palanca.y, palanca.x);
   }
+  if (vida <= 0 && caminando) soltarBotones(); // si te levantan, no sales caminando solo
   // Botón Avanzar: va hacia donde mira, aunque no se toque la palanca
   if (corriendo && !(palanca && palanca.camina)) {
     dx = Math.cos(mira);
@@ -1818,22 +1820,27 @@ const botones = $("botones"),
   dedos = new Map(),
   TOQUE = 700, // milisegundos: si dejas la mano apoyada en C más que esto, no lanza
   AMBOS = 6; // pixeles de A y de B, junto a su separación, donde también se corre y dispara a la vez
-let tocoBomba = 0;
+// true: un toque en Avanzar te pone a caminar y otro te detiene. false: hay que mantenerlo presionado
+const AVANZAR_FIJO = true;
+let tocoBomba = 0,
+  caminando = false;
 function accionDe(e) {
   const a = $("correr").getBoundingClientRect(),
     c = $("bomba").getBoundingClientRect(),
     arriba = e.clientY < c.top; // el hueco entre B y C dispara, para no gastar bombas sin querer
+  if (arriba && AVANZAR_FIJO) return e.clientX < (a.right + c.left) / 2 ? "correr" : "disparo";
   if (arriba) return e.clientX < a.right - AMBOS ? "correr" : e.clientX < c.left + AMBOS ? "correr disparo" : "disparo";
   return e.clientX < c.left ? "correr" : "bomba";
 }
 function aplicarBotones() {
   const hace = [...dedos.values()].join(" ").split(" ");
-  teclas.shift = corriendo = hace.includes("correr");
+  teclas.shift = corriendo = AVANZAR_FIJO ? caminando : hace.includes("correr");
   boton = hace.includes("disparo");
-  for (const b of botones.children) b.classList.toggle("toca", hace.includes(b.id));
+  for (const b of botones.children) b.classList.toggle("toca", b.id === "correr" ? corriendo : hace.includes(b.id));
 }
 function soltarBotones() {
   dedos.clear();
+  caminando = false;
   aplicarBotones();
 }
 botones.onpointerdown = (e) => {
@@ -1841,6 +1848,7 @@ botones.onpointerdown = (e) => {
   botones.setPointerCapture(e.pointerId);
   dedos.set(e.pointerId, accion);
   if (accion === "bomba") tocoBomba = e.timeStamp;
+  if (accion === "correr") caminando = !caminando;
   aplicarBotones();
 };
 botones.onpointermove = (e) => {

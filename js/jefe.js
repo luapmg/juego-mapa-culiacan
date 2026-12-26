@@ -163,8 +163,15 @@ function dibujaJefe(z, x, y) {
   g.ellipse(x + 3, y + 42 * TAM, 84 * TAM, 24 * TAM, 0, 0, 7);
   g.fillStyle = "#0005";
   g.fill();
-  if (HOJA_JEFE.complete && HOJA_JEFE.naturalWidth) g.drawImage(HOJA_JEFE, col * 240, fila * 240, 240, 240, x - 120 * k + temblor + dx * salto, y - 165 * k + dy * salto, 240 * k, 240 * k);
+  const jx = x - 120 * k + temblor + dx * salto,
+    jy = y - 165 * k + dy * salto;
+  // Ardiendo, su hoja solo trae los pasos (0 a 5): el fuego fuerte está en 1 a 3 y en 5 ya casi se apaga
+  const arde = z.fuego && col < 6 && pintaFuego("jefe", z.fuego.dura - z.fuego.t < 0.4 ? 5 : z.fuego.t < 0.3 ? 0 : 1 + (((reloj * 9) | 0) % 3), fila, 240, 240, jx, jy, k);
+  if (arde);
+  else if (HOJA_JEFE.complete && HOJA_JEFE.naturalWidth) g.drawImage(HOJA_JEFE, col * 240, fila * 240, 240, 240, jx, jy, 240 * k, 240 * k);
   else disco(x, y, 40 * TAM, "#6b2d3c");
+  // Mientras ataca no hay cuadros con fuego: se le ponen las llamas encima
+  if (z.fuego && !arde && z.vida > 0) for (const [lx, ly] of [[-38, -10], [0, -30], [36, -8], [-15, 12], [20, 14]]) llamarada(x + lx * TAM, y + ly * TAM, (32 + 6 * Math.sin(reloj * 12 + lx)) * TAM);
   // Tres zarpazos blancos que barren la zona del golpe
   if (z.estado === "golpea") {
     const t = Math.min(1, z.crono / 0.3),

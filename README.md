@@ -21,7 +21,7 @@ Está pensado para el celular, aunque también funciona en computadora.
 - Un lugar queda libre cuando caen todos sus zombis.
 - La flecha amarilla te guía al siguiente objetivo.
 - Los botiquines de las calles son la única forma de recuperar vida.
-- Cada jugador empieza con 3 bombas incendiarias y hay más en las calles. Su fuego quema a los zombis, y también a quien la lanzó.
+- Cada jugador empieza con 3 bombas incendiarias y hay más en las calles. Los zombis que tocan el fuego se prenden: arden 1.5 segundos y van a la mitad de su velocidad. El fuego también quema a quien lanzó la bomba.
 
 ### Los zombis
 

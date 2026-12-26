@@ -749,6 +749,7 @@ function aLaVista(z) {
   return true;
 }
 function avanzar(z, angulo, v, dt) {
+  v *= frena(z);
   const nx = z.x + Math.cos(angulo) * v * dt,
     ny = z.y + Math.sin(angulo) * v * dt;
   if (libre(nx, z.y)) z.x = nx;
@@ -892,6 +893,7 @@ function golpear(z) {
 }
 function cae(z) {
   z.vida = 0;
+  dejarCaido(z);
   if (!amigo.invitado) {
     puntos += z === jefe ? 200 : 10;
     amigo.avisaMuerte(z);
@@ -1175,7 +1177,7 @@ function dibujaVerde(z, x, y) {
     col = Math.hypot(yo.x - z.x, yo.y - z.y) < 6 ? 3 : [0, 1, 0, 2][((reloj * 6 + z.fase) | 0) % 4];
   const lado = 240 * 0.2 * TAM;
   disco(x + 4, y + 6, 11 * TAM, "#0005");
-  g.drawImage(HOJA_VERDE, col * 240, fila * 240, 240, 240, x - lado / 2, y - lado / 2, lado, lado);
+  if (!z.fuego || !pintaFuego("verde", z.caido ? 3 : cuadroFuego(z), fila, 240, 240, x - lado / 2, y - lado / 2, lado / 240)) g.drawImage(HOJA_VERDE, col * 240, fila * 240, 240, 240, x - lado / 2, y - lado / 2, lado, lado);
   // La herida crece con cada tiro
   if (z.vida < VIDA_VERDE) disco(x, y, (1 + 2 * (VIDA_VERDE - z.vida)) * TAM, "#c1121fcc");
   return true;
@@ -1189,8 +1191,8 @@ function dibujaPatas(z, x, y) {
   const dx = Math.cos(z.a),
     dy = Math.sin(z.a),
     fila = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 3 : 2) : dy > 0 ? 0 : 1,
-    salta = z.estado === "salta",
-    agazapado = z.estado === "agazapado";
+    salta = z.estado === "salta" && !z.caido,
+    agazapado = z.estado === "agazapado" && !z.caido;
   z.fase ??= Math.random() * 4;
   const col = salta ? 3 : !z.alerta || agazapado ? 1 : [0, 1, 2, 1][((reloj * 10 + z.fase) | 0) % 4],
     lado = ((256 * TAM) / 2.9) * (agazapado ? 0.88 : 1),
@@ -1209,7 +1211,9 @@ function dibujaPatas(z, x, y) {
         2.5 * TAM,
       );
     }
-  g.drawImage(HOJA_PATAS, col * 256, fila * 256, 256, 256, x - lado / 2 + temblor, y - lado / 2, lado, lado);
+  // Si salta ardiendo usa el cuadro estirado, el mismo de cuando cae muerto
+  if (!z.fuego || !pintaFuego("brincador", salta || z.caido ? 3 : cuadroFuego(z), fila, 256, 256, x - lado / 2 + temblor, y - lado / 2, lado / 256))
+    g.drawImage(HOJA_PATAS, col * 256, fila * 256, 256, 256, x - lado / 2 + temblor, y - lado / 2, lado, lado);
   if (z.vida < VIDA_BRINCADOR) disco(x, y, (1 + 1.5 * (VIDA_BRINCADOR - z.vida)) * TAM, "#c1121fcc");
   return true;
 }
@@ -1228,7 +1232,7 @@ function dibujaEscupidor(z, x, y) {
   disco(x + 4, y + 6, 11 * TAM, "#0005");
   // Brilla mientras junta el ácido: es la señal para moverte
   if (z.estado === "carga") disco(x, y, (14 + z.crono * 20) * TAM, "#7bff3b55");
-  g.drawImage(HOJA_ESCUPIDOR, col * 216, fila * 152, 216, 152, x - cx * k, y - cy * k, 216 * k, 152 * k);
+  if (!z.fuego || !pintaFuego("escupidor", z.caido ? 3 : cuadroFuego(z), fila, 216, 152, x - cx * k, y - cy * k, k)) g.drawImage(HOJA_ESCUPIDOR, col * 216, fila * 152, 216, 152, x - cx * k, y - cy * k, 216 * k, 152 * k);
   if (z.vida < VIDA_ESCUPIDOR) disco(x, y, (1 + 2 * (VIDA_ESCUPIDOR - z.vida)) * TAM, "#c1121fcc");
   return true;
 }
@@ -1453,6 +1457,7 @@ function dibuja() {
   dibujaZonas();
   dibujaBotiquines();
   dibujaFuegos();
+  dibujaCaidos();
   // El jefe derrotado se queda tirado, debajo de todos
   for (const z of jefe && jefe.vida <= 0 ? [jefe, ...zombis] : zombis) {
     const [x, y] = px(z.x, z.y),
@@ -1465,7 +1470,6 @@ function dibuja() {
     disco(x, y, 4, "#fff3b0");
   }
   dibujaAcidos();
-  dibujaQuemados();
   // personaje
   const cx = W / 2,
     cy = H / 2;

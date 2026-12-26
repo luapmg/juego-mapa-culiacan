@@ -5,8 +5,11 @@ const BOMBAS_INICIO = 3, // cada jugador lleva las suyas
   ALCANCE_BOMBA = 28, // metros
   RADIO_FUEGO = 13,
   DURA_FUEGO = 4,
-  CADA_QUEMADA = 0.5, // segundos entre cada quemada
-  QUEMADA = 2, // vida que quita cada una; al jefe también
+  CADA_QUEMADA = 0.5, // segundos entre cada punto de vida que quita
+  QUEMADAS = 3, // puntos que quita cada bomba a un zombi, aunque se salga del fuego
+  QUEMADAS_JEFE = 6,
+  LENTO_QUEMADO = 0.5, // velocidad mientras arde; al jefe no lo frena
+  DURA_CAIDO = 1.6, // segundos que se ve tirado el que murió quemado
   DANO_FUEGO = 10, // a ti, si te metes en el tuyo
   SUELTA_BOMBA = 0.3, // segundos desde que tocas hasta que sale de la mano
   DURA_LANZAR = 0.48; // mientras tanto no disparas
@@ -14,13 +17,15 @@ let bombas = 0,
   tirando = null, // tu lanzamiento en curso
   brazoAmigo = 9, // segundos desde que tu amigo empezó a lanzar
   vuelos = [],
-  fuegos = [];
+  fuegos = [],
+  caidos = [];
 function reiniciarBombas() {
   bombas = BOMBAS_INICIO;
   tirando = null;
   brazoAmigo = 9;
   vuelos = [];
   fuegos = [];
+  caidos = [];
   pintaBotonBomba();
 }
 function pintaBotonBomba() {
@@ -35,12 +40,18 @@ function lanzarBomba() {
   amigo.avisaBrazo();
 }
 function soltarBomba() {
-  // Si hay un zombi enfrente, cae sobre el más cercano; no tan cerca que te queme
-  let lejos = ALCANCE_BOMBA;
+  // Si hay un zombi enfrente, cae sobre el más cercano, no tan cerca que te queme. Primero los brincadores:
+  // como corren hacia ti, a ellos se las tira donde van a estar cuando caiga
+  let lejos = ALCANCE_BOMBA,
+    brinca = false;
   for (const z of zombis) {
-    const d = Math.hypot(z.x - yo.x, z.y - yo.y),
+    const viene = z.tipo === "brincador" && z.alerta;
+    if (z.vida <= 0 || (brinca && !viene)) continue;
+    const d = Math.hypot(z.x - yo.x, z.y - yo.y) / (viene ? 1.6 : 1),
       a = Math.atan2(z.y - yo.y, z.x - yo.x) - mira;
-    if (z.vida > 0 && d < lejos && Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.35) lejos = Math.max(RADIO_FUEGO + 4, d);
+    if (d >= (viene && !brinca ? ALCANCE_BOMBA : lejos) || Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > 0.35) continue;
+    lejos = Math.max(RADIO_FUEGO + 4, d);
+    brinca = viene;
   }
   // Los edificios la detienen
   const dx = Math.cos(mira),
@@ -69,7 +80,7 @@ function moverBombas(dt) {
   for (const v of vuelos) {
     v.t += dt;
     if (v.t < v.dura) continue;
-    fuegos.push({ x: v.x1, y: v.y1, t: 0, ajena: v.ajena });
+    fuegos.push({ x: v.x1, y: v.y1, t: 0, ajena: v.ajena, prendidos: new Set() });
     son("explota", v.x1 - yo.x, v.y1 - yo.y);
   }
   vuelos = vuelos.filter((v) => v.t < v.dura);
@@ -77,20 +88,44 @@ function moverBombas(dt) {
     f.t += dt;
     for (const z of zombis) {
       if (z.vida <= 0 || Math.hypot(z.x - f.x, z.y - f.y) > RADIO_FUEGO + (z === jefe ? 4 : 0)) continue;
-      z.quemado = reloj;
-      if (f.ajena) continue; // el daño lo cuenta el celular de quien la lanzó
-      // Cada zombi se quema a su propio ritmo, para que no caigan todos en el mismo instante
-      const pasado = reloj - (z.arde ?? -9);
-      if (pasado > CADA_QUEMADA) z.arde = reloj + Math.random() * 0.25;
-      else if (pasado >= 0) {
-        z.arde = reloj + CADA_QUEMADA;
-        for (let i = 0; i < QUEMADA && z.vida > 0; i++) golpear(z);
-      }
+      // Cada bomba prende a cada zombi una sola vez
+      if (f.prendidos.has(z)) continue;
+      f.prendidos.add(z);
+      // De la bomba ajena solo se ve arder: el daño lo cuenta el celular de quien la lanzó
+      const cuantas = z === jefe ? QUEMADAS_JEFE : QUEMADAS;
+      if (!z.fuego) z.fuego = { t: 0, mias: 0, dura: 0 };
+      if (!f.ajena) z.fuego.mias += cuantas;
+      z.fuego.dura = Math.max(z.fuego.dura, z.fuego.t + (f.ajena ? cuantas : z.fuego.mias) * CADA_QUEMADA);
     }
     // La de tu amigo no te lastima
     if (!f.ajena && f.t > 0.35 && vida > 0 && Math.hypot(yo.x - f.x, yo.y - f.y) < RADIO_FUEGO - 1) lastimar(DANO_FUEGO);
   }
   fuegos = fuegos.filter((f) => f.t < DURA_FUEGO);
+  for (const z of zombis) if (z.fuego && z.vida > 0) arder(z, dt);
+  // Los muertos se quitan aquí mismo: si su amigo los recibiera ya sin vida, no los vería caer
+  zombis = zombis.filter((z) => z.vida > 0);
+  caidos = caidos.filter((c) => reloj - c.t < DURA_CAIDO);
+}
+// Sigue ardiendo aunque se salga del fuego: un punto de vida cada medio segundo
+function arder(z, dt) {
+  const f = z.fuego;
+  z.ardio = reloj;
+  f.t += dt;
+  f.pasa = (f.pasa || 0) + dt;
+  if (f.pasa >= CADA_QUEMADA) {
+    f.pasa -= CADA_QUEMADA;
+    if (f.mias > 0) {
+      f.mias--;
+      golpear(z);
+    }
+  }
+  if (f.t >= f.dura && f.mias <= 0) z.fuego = null;
+}
+const frena = (z) => (z.fuego && z !== jefe ? LENTO_QUEMADO : 1);
+// Murió ardiendo: queda chamuscado en el suelo y se borra poco a poco
+function dejarCaido(z) {
+  // Con un amigo el aviso de su muerte llega tarde, cuando aquí ya se apagó
+  if (z !== jefe && (z.fuego || reloj - z.ardio < 0.6)) caidos.push({ z: { ...z, vida: 99, alerta: true, caido: true, fuego: { t: 1, dura: 1 } }, t: reloj });
 }
 // ---- Dibujo
 // El brazo libre: descansa en el arma, saca la bomba, toma impulso, la lanza y regresa
@@ -189,13 +224,41 @@ function dibujaFuegos(encima) {
     }
   }
 }
-// Los zombis se llevan unas llamas encima mientras se queman
-function dibujaQuemados() {
-  for (const z of zombis) {
-    if (!(reloj - z.quemado < 0.3)) continue;
+/* Hojas de los zombis ardiendo: la misma cuadrícula que las normales, con 32 de margen en cada celda
+   para que quepan las llamas */
+const hojaFuego = (n) => Object.assign(new Image(), { src: `img/fuego_${n}.webp` }),
+  HOJAS_FUEGO = { verde: hojaFuego("verde"), brincador: hojaFuego("patas"), escupidor: hojaFuego("escupidor"), jefe: hojaFuego("jefe") },
+  MARGEN_FUEGO = 32;
+/* Cuadro según lo que lleva ardiendo: prende con el 0, alterna los de en medio y al final se apaga.
+   Al verde y al brincador el fuego fuerte les toca en 1 y 2, con 3 casi apagado; al escupidor en 2 y 3 */
+function cuadroFuego(z) {
+  const { t, dura } = z.fuego,
+    fuerte = z.tipo === "escupidor" ? [2, 3] : [1, 2];
+  if (t < 0.15 || (z.tipo === "escupidor" && dura - t < 0.2)) return 0;
+  return fuerte[((reloj * 8 + (z.fase || 0)) | 0) % 2];
+}
+// Dibuja la celda como la hoja normal: ancho y alto son los de la celda sin margen. false si todavía no carga
+function pintaFuego(tipo, col, fila, ancho, alto, x, y, k) {
+  const h = HOJAS_FUEGO[tipo],
+    w = ancho + 2 * MARGEN_FUEGO,
+    l = alto + 2 * MARGEN_FUEGO;
+  if (!h.complete || !h.naturalWidth) return false;
+  g.drawImage(h, col * w, fila * l, w, l, x - MARGEN_FUEGO * k, y - MARGEN_FUEGO * k, w * k, l * k);
+  return true;
+}
+function dibujaCaidos() {
+  for (const { z, t } of caidos) {
     const [x, y] = px(z.x, z.y),
-      k = z === jefe ? 3 : 1;
-    for (const [dx, dy] of [[-5, 2], [5, 0], [0, 6]]) llamarada(x + dx * k * TAM, y + dy * k * TAM, (13 + 3 * Math.sin(reloj * 12 + dx)) * TAM * k * 0.8);
+      e = (reloj - t) / DURA_CAIDO;
+    if (x < -60 || x > W + 60 || y < -60 || y > H + 60) continue;
+    g.save();
+    g.globalAlpha = Math.min(1, Math.max(0, (1 - e) * 1.6));
+    g.translate(x, y);
+    const cae = Math.min(1, e * 5);
+    g.scale(1 + 0.1 * cae, 1 - 0.18 * cae); // se aplasta contra el suelo
+    disco(0, 0, 13 * TAM, "#140c0899"); // mancha de quemado
+    dibujaZombi(z, 0, 0);
+    g.restore();
   }
 }
 // Cuántas te quedan, debajo del marcador de la misión y no sobre el botón

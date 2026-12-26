@@ -125,9 +125,10 @@ function resize() {
   const r = devicePixelRatio || 1;
   // Solo en pantallas táctiles el juego termina arriba de la botonera
   tactil = matchMedia("(pointer: coarse)").matches;
-  const botonera = tactil ? (innerHeight <= 500 ? 120 : 170) : 0;
+  const botonera = tactil ? (innerHeight <= 500 ? 120 : 180) : 0;
   document.body.classList.toggle("tactil", tactil);
   document.body.style.setProperty("--botonera", botonera + "px");
+  document.body.style.setProperty("--palanca", Math.min(botonera - 30, innerWidth * 0.38) + "px");
   W = innerWidth;
   H = innerHeight - botonera;
   cv.width = W * r;
@@ -538,7 +539,7 @@ function repartir(puntos, cuantos, separacion, zona) {
 let botiquines = [];
 function sembrarBotiquines() {
   botiquines = [];
-  const pon = (puntos) => {
+  const pon = (puntos, bomba) => {
     // Separados entre sí, y no donde empiezas
     const p = azar(
       puntos.filter(
@@ -548,17 +549,24 @@ function sembrarBotiquines() {
           botiquines.every((b) => Math.hypot(b.x - p.x, b.y - p.y) > 40),
       ),
     );
-    if (p) botiquines.push({ n: botiquines.length, x: p.x, y: p.y });
+    if (p) botiquines.push({ n: botiquines.length, x: p.x, y: p.y, bomba });
   };
   for (const l of zonas) pon(red.filter((p) => Math.hypot(p.x - l.x, p.y - l.y) < 70));
   for (let i = 0; i < BOTIQUINES_SUELTOS; i++) pon(red);
+  for (let i = 0; i < BOMBAS_SUELTAS; i++) pon(red, 1); // bombas para recoger, se manejan igual
 }
 function recogerBotiquines() {
-  if (vida >= 100) return; // con la vida llena se quedan para después
-  const b = botiquines.find((b) => Math.hypot(b.x - yo.x, b.y - yo.y) < 4);
+  // Con la vida llena, o con todas las bombas que puedes cargar, se quedan para después
+  const b = botiquines.find((b) => (b.bomba ? bombas < BOMBAS_MAX : vida < 100) && Math.hypot(b.x - yo.x, b.y - yo.y) < 4);
   if (!b) return;
   botiquines.splice(botiquines.indexOf(b), 1);
   amigo.recogi(b);
+  if (b.bomba) {
+    bombas++;
+    pintaBotonBomba();
+    son("cura");
+    return aviso("¡Encontraste una bomba!");
+  }
   const antes = vida;
   vida = Math.min(100, vida + CURA_BOTIQUIN);
   son("cura");
@@ -568,6 +576,10 @@ function dibujaBotiquines() {
   for (const b of botiquines) {
     const [x, y] = px(b.x, b.y);
     if (x < -40 || x > W + 40 || y < -40 || y > H + 40) continue;
+    if (b.bomba) {
+      dibujaBombaSuelta(x, y);
+      continue;
+    }
     const k = TAM * 1.1;
     disco(x, y, (17 + Math.sin(reloj * 4) * 3) * k, "#ffffff40");
     g.save();
@@ -743,7 +755,7 @@ function avanzar(z, angulo, v, dt) {
   if (libre(z.x, ny)) z.y = ny;
 }
 function disparar(angulo) {
-  if (!jugando || recarga > 0 || vida <= 0) return;
+  if (!jugando || recarga > 0 || vida <= 0 || tirando) return;
   mira = angulo;
   recarga = 0.22;
   balas.push({ x: yo.x, y: yo.y, dx: Math.cos(angulo), dy: Math.sin(angulo), t: ALCANCE_BALA / VELOCIDAD_BALA });
@@ -779,6 +791,7 @@ function empezar() {
   balas = [];
   acidos = [];
   dedo = raton = null;
+  reiniciarBombas();
   $("pausar").hidden = false;
   irAlInicio();
   if (amigo.invitado) return amigo.sembrar(); // los mismos zombis que tu amigo
@@ -796,7 +809,7 @@ function pausar(si) {
   // Suelta todo para que al volver no siga caminando ni disparando
   teclas = {};
   dedo = raton = null;
-  boton = corriendo = false;
+  soltarBotones();
   soltarPalanca();
   $("pausa").hidden = !si;
   $("pausar").textContent = si ? "▶" : "⏸";
@@ -937,6 +950,7 @@ function mover(dt) {
     else avanzar(z, z.a, z.v + zonas.filter((l) => l.libre).length * 0.3, dt); // más rápidos con cada lugar liberado
   }
   moverAcidos(dt);
+  moverBombas(dt);
   if (vida > 0) recogerBotiquines();
   // La tensión sube con los zombis que te persiguen: tres encima ya es el máximo
   let peligro = 0;
@@ -1287,7 +1301,7 @@ function dibujaZombi(z, x, y) {
 // Héroe visto desde arriba; el ángulo 0 mira a la derecha
 // Sin "quien" eres tú; con él, el amigo con el que juegas
 function dibujaHeroe(x, y, quien) {
-  const { rumbo, pasos, chamarra, brillo, manga, gorra, visera, insignia } = quien || { ...amigo.miRopa, rumbo: mira, pasos: andar };
+  const { rumbo, pasos, chamarra, brillo, manga, gorra, visera, insignia, lanza } = quien || { ...amigo.miRopa, rumbo: mira, pasos: andar, lanza: tirando && tirando.t };
   const borde = "#101a30",
     piel = "#e8b384",
     paso = Math.sin(pasos) * 6,
@@ -1325,16 +1339,24 @@ function dibujaHeroe(x, y, quien) {
   forma("#8d99ae", () => g.roundRect(12, -3, 11, 6, 1.4));
   forma("#56607a", () => g.roundRect(22, -1.8, 7, 3.6, 0.9));
   linea([[14, -1.2], [21, -1.2]], "#eef1f6", 1.2);
-  // brazos: mangas y manos sobre el arma
+  // brazos: mangas y manos sobre el arma; al lanzar una bomba, uno la suelta
+  const tira = lanza !== null && lanza !== undefined && lanza < DURA_LANZAR ? brazoLanzando(lanza) : { codo: [8, 9.5], mano: [10, 3.5] };
   for (const brazo of [
     [[-1, -10], [10, -10], [18, -3]],
-    [[-1, 10], [8, 9.5], [10, 3.5]],
+    [[-1, 10], tira.codo, tira.mano],
   ]) {
     linea(brazo, borde, 6.8);
     linea(brazo, manga, 4.4);
   }
   forma(piel, () => g.arc(19, -2.2, 2.7, 0, 7));
-  forma(piel, () => g.arc(10.5, 3, 2.7, 0, 7));
+  if (lanza > 0.04 && lanza < SUELTA_BOMBA) {
+    g.save();
+    g.translate(tira.mano[0] + 2, tira.mano[1] + 1.5);
+    g.rotate(-0.7);
+    dibujaBote();
+    g.restore();
+  }
+  forma(piel, () => g.arc(tira.mano[0] + 0.5, tira.mano[1] - 0.5, 2.7, 0, 7));
   g.restore();
   // cabeza: orejas y gorra con visera hacia donde mira
   forma(piel, () => g.arc(-0.5, -5.8, 1.9, 0, 7));
@@ -1430,6 +1452,7 @@ function dibuja() {
   nombresDeCalles();
   dibujaZonas();
   dibujaBotiquines();
+  dibujaFuegos();
   // El jefe derrotado se queda tirado, debajo de todos
   for (const z of jefe && jefe.vida <= 0 ? [jefe, ...zombis] : zombis) {
     const [x, y] = px(z.x, z.y),
@@ -1442,11 +1465,14 @@ function dibuja() {
     disco(x, y, 4, "#fff3b0");
   }
   dibujaAcidos();
+  dibujaQuemados();
   // personaje
   const cx = W / 2,
     cy = H / 2;
   amigo.dibuja();
   dibujaHeroe(cx, cy);
+  dibujaFuegos(true);
+  dibujaVuelos();
   for (const [x0, y0, r, tipo] of arboles) {
     const [x, y] = px(x0, y0);
     if (x < -30 || x > W + 30 || y < -30 || y > H + 30) continue;
@@ -1536,6 +1562,7 @@ function dibuja() {
   dibujaObjetivo();
   dibujaVidaJefe();
   amigo.dibujaDatos();
+  dibujaContadorBombas();
   mi.clearRect(0, 0, 160, 160);
   const m = (p) => [80 + (p[0] * 80) / RADIO, 80 + (p[1] * 80) / RADIO];
   mi.strokeStyle = "#8d99ae";
@@ -1553,7 +1580,7 @@ function dibuja() {
   };
   // Los zombis no salen en el minimapa: hay que descubrirlos
   for (const l of zonas) punto([l.x, l.y], l.libre ? "#52d160" : "#ffee32", 6);
-  for (const b of botiquines) punto([b.x, b.y], "#fff", 2.5);
+  for (const b of botiquines) punto([b.x, b.y], b.bomba ? "#ff9d1c" : "#fff", b.bomba ? 3.5 : 2.5);
   if (amigo.donde) punto([amigo.donde.x, amigo.donde.y], amigo.color, 5);
   // Tú: flecha celeste con borde blanco que apunta hacia donde miras, y un aro que late
   const [mx, my] = m([yo.x, yo.y]),
@@ -1621,7 +1648,7 @@ function paso(t) {
       dy = palanca.y;
     } else if (jugando) mira = Math.atan2(palanca.y, palanca.x);
   }
-  // Botón Correr: avanza hacia donde mira, aunque no se toque la palanca
+  // Botón Avanzar: va hacia donde mira, aunque no se toque la palanca
   if (corriendo && !(palanca && palanca.camina)) {
     dx = Math.cos(mira);
     dy = Math.sin(mira);
@@ -1703,6 +1730,7 @@ addEventListener("keydown", (e) => {
   if ((k === "p" || k === "escape") && !e.repeat) pausar(!pausado);
   if (pausado) return;
   teclas[k] = 1;
+  if (k === "b" && !e.repeat) lanzarBomba();
   if (jugando && !e.repeat && /^(arrow(up|down|left|right)|[wasd])$/.test(k)) {
     const rumbo = rumboTeclas();
     if (rumbo !== null) {
@@ -1745,13 +1773,14 @@ const soltar = () => (dedo = raton = null);
 addEventListener("pointerup", soltar);
 addEventListener("pointercancel", soltar);
 
-// Botonera táctil: la palanca solo gira; Correr avanza hacia donde miras.
+// Botonera táctil: la palanca solo gira; Avanzar te lleva hacia donde miras.
 // Ponlo en false para que la palanca también camine al empujarla a fondo
 const PALANCA_SOLO_GIRA = true;
 let palanca = null,
   boton = false,
   corriendo = false;
-const base = $("palanca"),
+const zona = $("zona"), // también responde al tocar alrededor de la palanca
+  base = $("palanca"),
   perilla = $("perilla");
 function moverPalanca(e) {
   const r = base.getBoundingClientRect(),
@@ -1772,24 +1801,60 @@ function soltarPalanca() {
   palanca = null;
   perilla.style.transform = "";
 }
-base.onpointerdown = (e) => {
-  base.setPointerCapture(e.pointerId);
+zona.onpointerdown = (e) => {
+  zona.setPointerCapture(e.pointerId);
   moverPalanca(e);
 };
-base.onpointermove = (e) => {
-  if (base.hasPointerCapture(e.pointerId)) moverPalanca(e);
+zona.onpointermove = (e) => {
+  if (zona.hasPointerCapture(e.pointerId)) moverPalanca(e);
 };
-base.onpointerup = base.onpointercancel = base.onlostpointercapture = soltarPalanca;
-for (const [id, poner] of [
-  ["disparo", (v) => (boton = v)],
-  ["correr", (v) => (teclas.shift = corriendo = v)],
-]) {
-  const b = $(id);
-  b.onpointerdown = (e) => {
-    b.setPointerCapture(e.pointerId);
-    poner(true);
-  };
-  b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => poner(false);
+zona.onpointerup = zona.onpointercancel = zona.onlostpointercapture = soltarPalanca;
+// Botones: qué hace cada dedo según dónde está. Se puede deslizar de uno a otro sin levantarlo
+const botones = $("botones"),
+  dedos = new Map(),
+  TOQUE = 700, // milisegundos: si dejas la mano apoyada en C más que esto, no lanza
+  AMBOS = 6; // pixeles de A y de B, junto a su separación, donde también se corre y dispara a la vez
+let tocoBomba = 0;
+function accionDe(e) {
+  const a = $("correr").getBoundingClientRect(),
+    c = $("bomba").getBoundingClientRect(),
+    arriba = e.clientY < c.top; // el hueco entre B y C dispara, para no gastar bombas sin querer
+  if (arriba) return e.clientX < a.right - AMBOS ? "correr" : e.clientX < c.left + AMBOS ? "correr disparo" : "disparo";
+  return e.clientX < c.left ? "correr" : "bomba";
+}
+function aplicarBotones() {
+  const hace = [...dedos.values()].join(" ").split(" ");
+  teclas.shift = corriendo = hace.includes("correr");
+  boton = hace.includes("disparo");
+  for (const b of botones.children) b.classList.toggle("toca", hace.includes(b.id));
+}
+function soltarBotones() {
+  dedos.clear();
+  aplicarBotones();
+}
+botones.onpointerdown = (e) => {
+  const accion = accionDe(e);
+  botones.setPointerCapture(e.pointerId);
+  dedos.set(e.pointerId, accion);
+  if (accion === "bomba") tocoBomba = e.timeStamp;
+  aplicarBotones();
+};
+botones.onpointermove = (e) => {
+  if (!dedos.has(e.pointerId)) return;
+  const accion = accionDe(e);
+  // La bomba solo cuenta si el dedo empezó ahí; al llegar deslizando sigue lo que venía haciendo
+  if (accion === "bomba" || accion === dedos.get(e.pointerId)) return;
+  dedos.set(e.pointerId, accion);
+  aplicarBotones();
+};
+botones.onpointerup = (e) => {
+  // La bomba sale al soltar C, con un toque corto
+  if (dedos.get(e.pointerId) === "bomba" && accionDe(e) === "bomba" && e.timeStamp - tocoBomba < TOQUE) lanzarBomba();
+  quitarDedo(e);
+};
+botones.onpointercancel = botones.onlostpointercapture = quitarDedo;
+function quitarDedo(e) {
+  if (dedos.delete(e.pointerId)) aplicarBotones();
 }
 $("botonera").oncontextmenu = (e) => e.preventDefault();
 

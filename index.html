@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Zombis en Culiacán</title>
     <!-- Al cambiar estilos o código, sube el número de ?v= para que el navegador no use la copia vieja -->
-    <link rel="stylesheet" href="css/estilos.css?v=58" />
+    <link rel="stylesheet" href="css/estilos.css?v=66" />
   </head>
   <body>
     <div id="portada" hidden>
@@ -52,7 +52,7 @@
       <b id="calle">Centro de Culiacán</b>
       <div id="cont"></div>
       <div id="mis"></div>
-      <small>Flechas o WASD para caminar · Espacio para disparar · Shift para correr</small>
+      <small>Flechas o WASD para caminar · Espacio para disparar · Shift para correr · B para lanzar una bomba</small>
     </div>
     <canvas class="p" id="mini" width="160" height="160"></canvas>
     <button id="silencio" aria-label="Sonido"></button>
@@ -61,8 +61,8 @@
       <div>
         <h2>Pausa</h2>
         <p>
-          <span class="pc">Flechas o WASD para caminar · Espacio para disparar · Shift para correr</span>
-          <span class="movil">🕹️ Gira hacia donde empujes<br />🔵 Mantén Correr para avanzar hacia donde miras<br />🔴 Dispara · Los botiquines te curan</span>
+          <span class="pc">Flechas o WASD para caminar · Espacio para disparar · Shift para correr · B para lanzar una bomba</span>
+          <span class="movil">🕹️ Gira hacia donde empujes<br /><b>A</b> avanza hacia donde miras · <b>B</b> dispara<br /><b>C</b> lanza una bomba: no te metas en su fuego<br />Los botiquines te curan</span>
         </p>
         <p>
           <span class="pc">Haz clic o presiona P para continuar</span>
@@ -87,20 +87,24 @@
       </div>
     </div>
     <div id="botonera">
-      <div id="palanca"><div id="perilla"></div></div>
+      <div id="zona">
+        <div id="palanca"><div id="perilla"></div></div>
+      </div>
       <div id="botones">
-        <button id="correr">Correr</button>
-        <button id="disparo">Disparar</button>
+        <button id="correr"><b>A</b>Avanzar</button>
+        <button id="disparo"><b>B</b>Disparar</button>
+        <button id="bomba"><b>C</b>Bomba</button>
       </div>
     </div>
-    <script src="js/sonido.js?v=58"></script>
-    <script src="js/dibujo.js?v=58"></script>
-    <script src="js/portada.js?v=58"></script>
-    <script src="js/escenas.js?v=58"></script>
-    <script src="js/lomita.js?v=58"></script>
-    <script src="js/jefe.js?v=58"></script>
-    <script src="js/red.js?v=58"></script>
-    <script src="js/amigo.js?v=58"></script>
-    <script src="js/juego.js?v=58"></script>
+    <script src="js/sonido.js?v=66"></script>
+    <script src="js/dibujo.js?v=66"></script>
+    <script src="js/portada.js?v=66"></script>
+    <script src="js/escenas.js?v=66"></script>
+    <script src="js/lomita.js?v=66"></script>
+    <script src="js/jefe.js?v=66"></script>
+    <script src="js/bomba.js?v=66"></script>
+    <script src="js/red.js?v=66"></script>
+    <script src="js/amigo.js?v=66"></script>
+    <script src="js/juego.js?v=66"></script>
   </body>
 </html>

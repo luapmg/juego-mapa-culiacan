@@ -126,10 +126,9 @@ button {
   bottom: 0;
   height: var(--botonera);
   box-sizing: border-box;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 24px env(safe-area-inset-bottom);
+  display: grid;
+  grid-template-columns: calc(var(--palanca) + 22px) 1fr;
+  padding: 0 0 env(safe-area-inset-bottom);
   background: #14213d;
   border-top: 3px solid #fca311;
   touch-action: none;
@@ -138,8 +137,8 @@ button {
   -webkit-touch-callout: none;
 }
 #palanca {
-  width: calc(var(--botonera) - 30px);
-  height: calc(var(--botonera) - 30px);
+  width: var(--palanca);
+  height: var(--palanca);
   border-radius: 50%;
   background: #ffffff1f;
   border: 2px solid #ffffff55;
@@ -154,26 +153,53 @@ button {
   background: #fca311;
   pointer-events: none;
 }
+#zona {
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+/* A a todo lo alto; a su derecha, B arriba y C abajo del mismo tamaño */
 #botones {
-  display: flex;
-  gap: 14px;
-  align-items: center;
+  box-sizing: border-box;
+  display: grid;
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: 12px;
+  padding: 8px 8px 8px 0;
+  touch-action: none;
 }
 #botones button {
-  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   margin: 0;
   padding: 0;
-  width: 68px;
-  height: 68px;
+  border-radius: 16px;
   font-size: 13px;
   touch-action: none;
   background: #457b9d;
 }
+#botones b {
+  font-size: 32px;
+  line-height: 1.1;
+}
+#botones #correr {
+  grid-row: span 2;
+}
+#botones #correr b {
+  font-size: 40px;
+}
 #botones #disparo {
-  width: 92px;
-  height: 92px;
-  font-size: 15px;
   background: #e63946;
+}
+#botones #bomba {
+  background: #c1440e;
+}
+#botones .vacia {
+  opacity: 0.4;
+}
+#botones .toca {
+  filter: brightness(1.3);
 }
 .tactil .pc,
 .tactil #hud small {
@@ -187,6 +213,18 @@ button {
 }
 .tactil #cred {
   bottom: calc(var(--botonera) + 6px);
+}
+
+/* Si giran el celular, la franja es más baja: letra y nombre van en un renglón */
+@media (max-height: 500px) {
+  #botones button {
+    flex-direction: row;
+    gap: 8px;
+  }
+  #botones b,
+  #botones #correr b {
+    font-size: 24px;
+  }
 }
 
 /* El cuadro de información se oculta; el juego sigue escribiendo en él */

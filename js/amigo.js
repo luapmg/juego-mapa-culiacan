@@ -305,7 +305,11 @@ const amigo = (() => {
       son("escupe", m.a.x - yo.x, m.a.y - yo.y);
     } else if (m.e === "jefe") naceJefe(m.x, m.y, m.vida);
     else if (m.e === "botiquin") botiquines = botiquines.filter((b) => b.n !== m.n);
-    else if (m.e === "tiro") {
+    else if (m.e === "brazo") brazoAmigo = 0;
+    else if (m.e === "bomba") {
+      vuelos.push({ ...m.v, t: 0, ajena: true });
+      son("lanza", m.v.x0 - yo.x, m.v.y0 - yo.y);
+    } else if (m.e === "tiro") {
       balas.push({ x: m.x, y: m.y, dx: Math.cos(m.a), dy: Math.sin(m.a), t: ALCANCE_BALA / VELOCIDAD_BALA, ajena: true });
       son("disparo", m.x - yo.x, m.y - yo.y);
     }
@@ -460,6 +464,9 @@ const amigo = (() => {
     avisaFin: (gano) => dueto.anfitrion && seguro({ e: "fin", gano: !!gano, k: partida, puntos, tiempo }),
     recogi: (b) => seguro({ e: "botiquin", n: b.n }),
     dispare: (a) => entro && dueto.enviar({ e: "tiro", t: Math.round(performance.now()), x: +yo.x.toFixed(1), y: +yo.y.toFixed(1), a: +a.toFixed(3) }),
+    // Cada quien usa sus bombas: aquí solo se avisa para que el otro vea el lanzamiento y el fuego
+    avisaBrazo: () => entro && dueto.enviar({ e: "brazo", t: Math.round(performance.now()) }),
+    avisaBomba: (v) => seguro({ e: "bomba", v }),
     // Quien invitó decide cómo seguir; el otro espera o sale
     ajustaFinal(p) {
       // Repetir o reintentar también pasa por la portada, para que los dos estén listos
@@ -493,7 +500,7 @@ const amigo = (() => {
       const caido = ultimo && ultimo.v <= 0;
       if (caido) aro(x, y, ultimo.r);
       g.globalAlpha = dueto.estado !== "juntos" ? 0.45 : caido ? 0.6 : 1;
-      dibujaHeroe(x, y, { ...suRopa(), rumbo: visto.rumbo, pasos: visto.pasos });
+      dibujaHeroe(x, y, { ...suRopa(), rumbo: visto.rumbo, pasos: visto.pasos, lanza: brazoAmigo });
       g.globalAlpha = 1;
     },
     // Va encima de árboles y edificios, para no perderlo de vista

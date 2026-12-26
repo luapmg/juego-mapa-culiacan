@@ -8,7 +8,7 @@ const son = (() => {
     ultimoTiro = -1;
   const canales = {};
   const CANAL = {
-    disparo: "jugador", golpe: "jugador", muere: "jugador", dano: "jugador",
+    disparo: "jugador", golpe: "jugador", muere: "jugador", dano: "jugador", lanza: "jugador", explota: "jugador",
     grunido: "zombis", chillido: "zombis", salto: "zombis", gargajea: "zombis", escupe: "zombis", latigazo: "zombis",
     jefeGrune: "zombis", jefeAmenaza: "zombis", jefeJunta: "zombis", jefeLanza: "zombis",
     rugido: "avisos", jefeMuere: "avisos",
@@ -322,6 +322,14 @@ const son = (() => {
       ruido("lowpass", 900, 70, 0.35, 1.3, 0.12);
       ruido("bandpass", 420, 160, 0.25, 1, 0.13, 1);
       voz({ f: 105, fin: 48, dur: 0.6, vol: 0.9, boca: [[700, 260, 1], [1400, 600, 0.7]], gorgoteo: 24, espera: 0.08 });
+    },
+    lanza: () => ruido("bandpass", 450, 1700, 0.2, 0.7, 0, 1.5),
+    // Estalla, el fuego prende de golpe y sigue tronando mientras arde
+    explota() {
+      ruido("lowpass", 1500, 90, 0.5, 1.4);
+      tono("sine", 130, 32, 0.5, 0.8);
+      ruido("bandpass", 350, 1100, 0.55, 0.8, 0.08, 0.8);
+      for (let i = 0; i < 22; i++) ruido("bandpass", al(900, 2600), 500, al(0.03, 0.08), al(0.25, 0.7), 0.35 + i * 0.15 + al(0, 0.1), 3);
     },
     dano() {
       ruido("bandpass", 1400, 300, 0.18, 1.2);

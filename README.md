@@ -13,13 +13,15 @@ Está pensado para el celular, aunque también funciona en computadora.
 | Acción | Celular | Computadora |
 |---|---|---|
 | Girar | Palanca | Flechas o WASD |
-| Avanzar | Mantener **Correr** | Mantener flechas o WASD (Shift para correr) |
+| Avanzar | Mantener **Avanzar** | Mantener flechas o WASD (Shift para correr) |
 | Disparar | **Disparar** | Espacio o clic |
+| Lanzar bomba | **Bomba** (toque corto) | B |
 | Pausar | Tocar el juego o ⏸ | P, Esc o ⏸ |
 
 - Un lugar queda libre cuando caen todos sus zombis.
 - La flecha amarilla te guía al siguiente objetivo.
 - Los botiquines de las calles son la única forma de recuperar vida.
+- Cada jugador empieza con 3 bombas incendiarias y hay más en las calles. Su fuego quema a los zombis, y también a quien la lanzó.
 
 ### Los zombis
 
@@ -35,6 +37,7 @@ HTML, CSS y JavaScript, sin librerías ni motor de juego. Los gráficos se dibuj
 index.html              pantallas y elementos de la interfaz
 css/estilos.css         colores y diseño
 js/juego.js             mapa, movimiento, zombis y dibujo
+js/bomba.js             bombas incendiarias y fuego
 js/sonido.js            efectos y ambiente
 img/                    imágenes de los zombis
 datos/culiacan.geojson  edificios de Overture Maps

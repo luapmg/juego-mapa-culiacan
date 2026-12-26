@@ -13,7 +13,7 @@ Está pensado para el celular, aunque también funciona en computadora.
 | Acción | Celular | Computadora |
 |---|---|---|
 | Girar | Palanca | Flechas o WASD |
-| Avanzar | Un toque en **Avanzar**; otro para detenerte | Mantener flechas o WASD (Shift para correr) |
+| Avanzar | Mantener **Avanzar** | Mantener flechas o WASD (Shift para correr) |
 | Disparar | **Disparar** | Espacio o clic |
 | Lanzar bomba | **Bomba** (toque corto) | B |
 | Pausar | Tocar el juego o ⏸ | P, Esc o ⏸ |

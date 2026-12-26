@@ -29,7 +29,8 @@ const amigo = (() => {
     mision = invitado ? +url.get("m") - 1 || 0 : guardada ? guardada.m : null;
   let clave = invitado || (guardada && guardada.clave), entro = false, pasados = [], desfase = null, enviado = 0, visto = null, seFue = false, busca = 0, tarda = 0, retraso = RETRASO[0];
   let ultimo = null, // lo último que se supo de él, sin suavizar
-    cortado = 0, cola = [], todo = null, partida = 0, rescate = 0, solo = false;
+    cortado = 0, cola = [], todo = null, partida = 0, rescate = 0, solo = false,
+    previa = false, yoListo = false, suListo = false; // portada de la misión: empieza cuando los dos tocan INICIAR
   const invitadoEs = () => entro && !dueto.anfitrion,
     contigo = () => entro && !seFue && dueto.estado === "juntos",
     enPie = () => contigo() && (!ultimo || ultimo.v > 0),
@@ -40,6 +41,7 @@ const amigo = (() => {
     $("salaTitulo").textContent = titulo;
     $("salaTexto").textContent = linea;
     $("salaNota").textContent = nota;
+    $("salaMisiones").hidden = true;
   };
   const boton = (id, t, f) => {
     $(id).hidden = !t;
@@ -57,19 +59,41 @@ const amigo = (() => {
   }
   function esperar() {
     $("sala").hidden = false;
-    texto("Invita a un amigo", "Mándale el enlace y regresa aquí. Deja el juego abierto para que pueda entrar.", "Esperando a tu amigo…");
+    texto(`Misión ${NUMERO + 1}: ${MISION.nombre}`, "Mándale el enlace y regresa aquí. Deja el juego abierto para que pueda entrar.", "Esperando a tu amigo…");
     boton("salaSi", navigator.share && "Enviar enlace", () =>
       navigator.share({ title: "Zombis en Culiacán", text: "Entra a jugar conmigo a Zombis en Culiacán", url: enlace() }).catch(() => {}),
     );
     boton("salaCopiar", "Copiar enlace", copiar);
     boton("salaNo", "Cancelar", salir);
   }
+  // Lista de las misiones que ya desbloqueó quien invita
+  function elegirMision(titulo, linea, alElegir) {
+    $("sala").hidden = false;
+    texto(titulo, linea);
+    boton("salaSi", null);
+    boton("salaCopiar", null);
+    $("salaMisiones").replaceChildren(
+      ...MISIONES.slice(0, desbloqueada + 1).map((m, n) => {
+        const b = document.createElement("button");
+        b.textContent = `${n + 1}. ${m.nombre}`;
+        b.onclick = () => alElegir(n);
+        return b;
+      }),
+    );
+    $("salaMisiones").hidden = false;
+  }
   function invitar() {
     son.iniciar();
+    if (!desbloqueada) return invitarA(NUMERO);
+    elegirMision("Invita a un amigo", "¿En qué misión quieren empezar?", invitarA);
+    boton("salaNo", "Cancelar", () => ($("sala").hidden = true));
+  }
+  function invitarA(n) {
     clave = dueto.clave(16);
     try {
-      sessionStorage.setItem("culiacan_sala", JSON.stringify({ clave, m: NUMERO }));
+      sessionStorage.setItem("culiacan_sala", JSON.stringify({ clave, m: n }));
     } catch (e) {}
+    if (n !== NUMERO) return location.reload(); // carga el otro mapa y ahí muestra el enlace
     esperar();
     dueto.abrir(clave, true);
   }
@@ -92,7 +116,45 @@ const amigo = (() => {
       location.href = location.pathname;
     }, 150);
   }
+  // Pregunta antes de salir, para que nadie se desconecte sin querer
+  function confirmarSalida(alQuedarse) {
+    $("sala").hidden = false;
+    texto("¿Abandonar la partida?", "Te vas a desconectar de tu amigo.");
+    boton("salaSi", "Quedarme", alQuedarse || (() => ($("sala").hidden = true)));
+    boton("salaCopiar", "Desconectar", salir);
+    boton("salaNo", null);
+  }
+  // Los dos llegan juntos a otra misión: ven su portada mientras se vuelven a conectar
+  function verPortada() {
+    previa = true;
+    $("sala").hidden = true;
+    escenas.mostrar({
+      tipo: "mision",
+      escena: NUMERO,
+      titulo: "MISIÓN " + (NUMERO + 1),
+      lugares: MISION.rotulos,
+      historia: MISION.historia,
+      boton: "INICIAR",
+      accion() {
+        if (yoListo) return;
+        son.iniciar();
+        yoListo = true;
+        escenas.cambiar({ boton: "ESPERANDO", historia: "Esperando a tu amigo…" });
+        avisarListo();
+      },
+      otro: { texto: "Desconectar", accion: () => confirmarSalida() },
+    });
+    portada.ocultar();
+  }
+  function avisarListo() {
+    dueto.enviar({ e: "listo" }, true);
+    siListos();
+  }
+  function siListos() {
+    if (previa && dueto.anfitrion && yoListo && suListo && dueto.estado === "juntos") arrancar();
+  }
   function arrancar() {
+    previa = false;
     $("sala").hidden = true;
     entro = true;
     document.body.classList.add("condos");
@@ -120,7 +182,7 @@ const amigo = (() => {
     jugando = false;
     // El mensaje de "¡Conectados!" se alcanza a leer
     if (entro) arrancar();
-    else setTimeout(arrancar, 900);
+    else setTimeout(arrancar, previa ? 0 : 900);
   }
   function sembrar() {
     ({ inicio: alInicio, tiempo, puntos } = todo);
@@ -130,6 +192,7 @@ const amigo = (() => {
     acidos = [];
     jefe = null;
     if (todo.jefe) naceJefe(...todo.jefe);
+    alInicio = todo.inicio; // ahí ya viene contado el jefe
     if (zonas.some((l) => !l.libre)) aviso("Libera " + nombresDe(zonas).join(" y ") + ". ¡Sigue la flecha!");
   }
   dueto.alCambiar = (e) => {
@@ -144,12 +207,19 @@ const amigo = (() => {
         if (dueto.anfitrion && jugando) anunciar();
         return;
       }
+      if (previa) {
+        // Si el corte fue justo al cambiar de misión, tu amigo sigue en la pantalla anterior
+        if (dueto.anfitrion) dueto.enviar({ e: "portada", n: NUMERO }, true);
+        return yoListo && avisarListo();
+      }
+      if (!dueto.anfitrion) dueto.enviar({ e: "listo" }, true); // ya tocó Entrar
       texto("¡Conectados!", "Iniciando partida…");
       boton("salaSi", null);
       boton("salaCopiar", null);
       if (dueto.anfitrion) setTimeout(arrancar, 900); // el invitado empieza cuando le llegan los zombis
     } else if (e === "perdido") {
       cortado = performance.now();
+      suListo = false;
       seFue || aviso("Se cortó la conexión con tu amigo. Reconectando…");
     }
     else if (e === "llena") {
@@ -159,7 +229,7 @@ const amigo = (() => {
   };
   // Si tarda, explica qué puede estar pasando
   setInterval(() => {
-    if (dueto.estado !== "buscando" || dueto.anfitrion || performance.now() - busca < 12000) return;
+    if (previa || dueto.estado !== "buscando" || dueto.anfitrion || performance.now() - busca < 12000) return;
     texto(
       "Entrando…",
       dueto.hallado
@@ -191,8 +261,13 @@ const amigo = (() => {
       if (invitadoEs() || !entro) return despedida();
       return aviso("Tu amigo salió de la partida. Ahora sigues tú");
     }
+    if (m.e === "listo") {
+      suListo = true;
+      return siListos();
+    }
     if (m.e === "todo") return recibeTodo(m);
-    if (m.e === "mision") return seguirA(m.n);
+    if (m.e === "mision" || (m.e === "portada" && entro)) return seguirA(m.n);
+    if (m.e === "portada") return;
     if (m.e) {
       // El invitado ve a los zombis un poquito en el pasado: lo demás espera para salir al mismo tiempo
       if (invitadoEs() && desfase !== null) cola.push(m);
@@ -228,13 +303,8 @@ const amigo = (() => {
     } else if (m.e === "acido") {
       acidos.push(m.a);
       son("escupe", m.a.x - yo.x, m.a.y - yo.y);
-    } else if (m.e === "jefe") {
-      naceJefe(m.x, m.y, m.vida);
-      alInicio++;
-      son("rugido");
-      proximoGrunido = reloj + 4;
-      aviso("¡Cuidado! Algo enorme viene por ustedes");
-    } else if (m.e === "botiquin") botiquines = botiquines.filter((b) => b.n !== m.n);
+    } else if (m.e === "jefe") naceJefe(m.x, m.y, m.vida);
+    else if (m.e === "botiquin") botiquines = botiquines.filter((b) => b.n !== m.n);
     else if (m.e === "tiro") {
       balas.push({ x: m.x, y: m.y, dx: Math.cos(m.a), dy: Math.sin(m.a), t: ALCANCE_BALA / VELOCIDAD_BALA, ajena: true });
       son("disparo", m.x - yo.x, m.y - yo.y);
@@ -255,9 +325,20 @@ const amigo = (() => {
   function pasarA(n) {
     seguro({ e: "mision", n });
     try {
-      sessionStorage.setItem("culiacan_sala", JSON.stringify({ clave, m: n, sigue: true }));
+      sessionStorage.setItem("culiacan_sala", JSON.stringify({ clave, m: n, sigue: !seFue }));
     } catch (e) {}
     setTimeout(() => location.reload(), 200);
+  }
+  // Al terminar, quien invitó puede llevar a los dos a cualquier misión
+  function otraMision() {
+    elegirMision("Elige la misión", seFue ? "Tu amigo salió. Puedes seguir tú y mandarle el enlace otra vez." : "", (n) => {
+      texto(`Misión ${n + 1}: ${MISIONES[n].nombre}`, "Preparando la partida…");
+      boton("salaCopiar", null);
+      boton("salaNo", null);
+      pasarA(n);
+    });
+    boton("salaCopiar", "Salir de la partida", () => confirmarSalida(otraMision));
+    boton("salaNo", "Volver", () => ($("sala").hidden = true));
   }
   function seguirA(n) {
     try {
@@ -381,8 +462,10 @@ const amigo = (() => {
     dispare: (a) => entro && dueto.enviar({ e: "tiro", t: Math.round(performance.now()), x: +yo.x.toFixed(1), y: +yo.y.toFixed(1), a: +a.toFixed(3) }),
     // Quien invitó decide cómo seguir; el otro espera o sale
     ajustaFinal(p) {
-      if (dueto.anfitrion) return { ...p, otro: { texto: "Salir de la partida", accion: salir } };
-      return { ...p, historia: p.historia + " Tu amigo decide cuándo seguir.", boton: "SALIR", accion: salir, otro: null };
+      // Repetir o reintentar también pasa por la portada, para que los dos estén listos
+      const accion = p.accion === iniciar ? () => (seFue ? iniciar() : pasarA(NUMERO)) : p.accion;
+      if (dueto.anfitrion) return { ...p, accion, otro: desbloqueada ? { texto: "Elegir misión o salir", accion: otraMision } : { texto: "Salir de la partida", accion: () => confirmarSalida() } };
+      return { ...p, historia: "El anfitrión está seleccionando la siguiente misión.", boton: "DESCONECTAR", accion: () => confirmarSalida(), otro: null };
     },
     avisar,
     get miRopa() {
@@ -461,7 +544,7 @@ const amigo = (() => {
       $("invitar").onclick = invitar;
       $("salirSala").onclick = (e) => {
         e.stopPropagation(); // que el toque no quite la pausa
-        salir();
+        confirmarSalida();
       };
       if (invitado) {
         $("sala").hidden = false;
@@ -477,14 +560,12 @@ const amigo = (() => {
         } catch (e) {}
         if (sigue) {
           entrar();
-          texto(`Misión ${NUMERO + 1}: ${MISION.nombre}`, "Preparando la partida…");
+          verPortada();
         }
       } else if (guardada) {
         esperar();
         if (guardada.sigue) {
-          texto(`Misión ${NUMERO + 1}: ${MISION.nombre}`, "Preparando la partida…", "Esperando a tu amigo…");
-          boton("salaSi", null);
-          boton("salaCopiar", null);
+          verPortada();
           try {
             sessionStorage.setItem("culiacan_sala", JSON.stringify({ clave, m: NUMERO }));
           } catch (e) {}

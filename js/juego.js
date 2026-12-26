@@ -85,8 +85,8 @@ const NUMERO = amigo.mision !== null
   MISION = MISIONES[NUMERO];
 // Cambiar de misión carga la página de nuevo, con el otro mapa
 function irAMision(n) {
+  if (amigo.juntos) return amigo.pasarA(n); // no mueve la misión en la que te quedaste jugando solo
   guarda("culiacan_mision", n);
-  if (amigo.juntos) return amigo.pasarA(n);
   try {
     sessionStorage.setItem("culiacan_directo", 1); // al volver, sin pasar por la portada
   } catch (e) {}

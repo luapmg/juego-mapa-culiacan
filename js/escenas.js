@@ -132,6 +132,12 @@ return {
     desde = performance.now();
     turno = requestAnimationFrame(cuadro);
   },
+  // Cambia textos o botones sin repetir las animaciones
+  cambiar(datos) {
+    if (!visible) return;
+    Object.assign(p, datos);
+    armar(false);
+  },
   ocultar() {
     visible = false;
     caja.classList.add("fuera");

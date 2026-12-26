@@ -23,7 +23,7 @@ function naceJefe(x, y, vida, entera = vida) {
   alInicio++;
   son("rugido");
   proximoGrunido = reloj + 4; // que termine el rugido antes de volver a sonar
-  aviso("¡Cuidado! Algo enorme viene por ti");
+  aviso("¡Cuidado! Algo enorme viene por " + (amigo.contigo ? "ustedes" : "ti"));
 }
 // Camino hasta ti rodeando edificios, sobre una cuadrícula de 3 metros
 const PASO_JEFE = 3;
